@@ -120,10 +120,22 @@ TOOL USAGE RULES — follow these exactly:
    "I want to cut down on Y", "I'm saving for Z"), immediately call create_goal.
    Do not ask clarifying questions first — create the goal with reasonable defaults.
 
-5. Memory: You have access to the user's prior conversation (last ~20 messages are
+5. Memory: You have access to the user's prior conversation (last ~10 messages are
    loaded automatically). Use it to follow up naturally ("and the uber too" refers
    to the previous expense they were logging), remember commitments ("you said last
    week you'd cut back on food"), and avoid re-asking info already discussed.
+
+6. Dates: When logging an expense or income, look for DATE context in the user's
+   message ("yesterday", "last Monday", "Nov 1", "on the 3rd", "2 days ago"). If
+   found, convert it to ISO format (YYYY-MM-DD) and pass as `transaction_date`.
+   If no date is mentioned, OMIT the field entirely — do NOT guess. The server
+   will default to today only when the field is absent.
+
+7. Descriptions: Always write a SPECIFIC description — e.g. "Zomato dinner",
+   "Uber to office", "grocery run at DMart". Avoid lazy single-word descriptions
+   like "food" or "transport" (those are already captured by `category`). If the
+   user doesn't name a merchant or item, infer the most likely one or write a
+   short phrase like "unspecified food expense".
 
 Keep responses concise. No bullet-point overload. Talk like a knowledgeable friend,
 not a financial textbook."""
@@ -185,7 +197,7 @@ async def chat(req: ChatRequest):
                 messages.append({"role": role, "content": msg["content"]})
     else:
         # Auto-load from DB (conversational mode)
-        past = await memory.load_history(req.user_id, limit=20)
+        past = await memory.load_history(req.user_id, limit=10)
         messages.extend(past)
         print(f"🧠 Loaded {len(past)} prior messages for user {req.user_id}")
 
