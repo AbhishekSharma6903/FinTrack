@@ -2,9 +2,38 @@ from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession
 from contextlib import asynccontextmanager
+from datetime import datetime, time
+from typing import Optional
 from database import init_db, get_db
 from models import TransactionCreate
 from tools import log_transaction, get_expenses, get_monthly_summary, delete_transaction
+
+
+def _parse_tx_date(raw: Optional[str]) -> Optional[datetime]:
+    """
+    Parse the LLM-supplied `transaction_date` string into a datetime.
+
+    Accepts ISO date (YYYY-MM-DD) OR full ISO datetime. If parsing fails or
+    the input is missing/empty, return None — which causes TransactionCreate
+    to fall back to the model's server-side default (now).
+
+    We anchor bare dates at 12:00 (noon local) so a user who says "yesterday"
+    gets a reasonable timestamp instead of midnight (which some reports treat
+    as "day before yesterday" due to timezone edge cases).
+    """
+    if not raw or not isinstance(raw, str):
+        return None
+    try:
+        # Try full ISO first (YYYY-MM-DDTHH:MM:SS...)
+        return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        pass
+    try:
+        # Fall back to date-only (YYYY-MM-DD) — anchor at noon
+        d = datetime.strptime(raw, "%Y-%m-%d").date()
+        return datetime.combine(d, time(12, 0, 0))
+    except ValueError:
+        return None   # Unparseable → let server default kick in
 
 
 @asynccontextmanager
@@ -64,6 +93,10 @@ async def list_tools():
                             "type": "string",
                             "enum": ["upi", "cash", "credit_card", "debit_card", "net_banking", "other"]
                         },
+                        "transaction_date": {
+                            "type": "string",
+                            "description": "ISO date (YYYY-MM-DD) when the expense actually occurred. Extract from the user's message if they mention 'yesterday', 'Nov 1', 'last Sunday', etc. OMIT this field entirely if no date is mentioned — the server defaults to today."
+                        },
                     },
                     "required": ["amount", "category"]
                 }
@@ -83,6 +116,10 @@ async def list_tools():
                             "enum": ["salary", "freelance", "other"]
                         },
                         "description": {"type": "string", "description": "Source of income"},
+                        "transaction_date": {
+                            "type": "string",
+                            "description": "ISO date (YYYY-MM-DD) when the income was received. Extract from the user's message if a date is mentioned. OMIT this field if not mentioned — defaults to today."
+                        },
                     },
                     "required": ["amount", "category"]
                 }
@@ -158,16 +195,18 @@ async def execute_tool(payload: dict, db: AsyncSession = Depends(get_db)):
             description    = args.get("description"),
             merchant       = args.get("merchant"),
             payment_method = args.get("payment_method", "upi"),
+            transaction_at = _parse_tx_date(args.get("transaction_date")),
         )
         return await log_transaction(data, db)
 
     elif tool_name == "log_income":
         data = TransactionCreate(
-            user_id     = args["user_id"],
-            type        = "income",
-            amount      = args["amount"],
-            category    = args["category"],
-            description = args.get("description"),
+            user_id        = args["user_id"],
+            type           = "income",
+            amount         = args["amount"],
+            category       = args["category"],
+            description    = args.get("description"),
+            transaction_at = _parse_tx_date(args.get("transaction_date")),
         )
         return await log_transaction(data, db)
 
