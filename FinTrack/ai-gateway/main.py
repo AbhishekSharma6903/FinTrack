@@ -5,6 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from contextlib import asynccontextmanager
 from openai import OpenAI, APIStatusError
+from db_transactions import update_transaction, delete_transaction_by_id
 import json
 import os
 from mcp_client import MCPClient
@@ -308,6 +309,140 @@ async def delete_conversations(user_id: str):
         "deleted": deleted,
         "message": f"Cleared {deleted} message(s) from conversation history.",
     }
+
+
+# ── Direct REST endpoints for the UI (not MCP tools) ───────────────────────
+# These bypass the LLM and talk to Postgres directly via db_transactions.py.
+# The UI uses them for the Transactions page and the month-summary badge.
+
+from db_transactions import list_transactions, month_summary
+
+
+@app.get("/transactions/{user_id}")
+async def get_transactions(
+    user_id: str,
+    month: str | None = None,
+    category: str | None = None,
+    limit: int = 500,
+):
+    """
+    List a user's transactions.
+      ?month=YYYY-MM  — filter to a specific month (default: all)
+      ?category=food  — filter to a single category
+      ?limit=500      — cap results (default 500)
+    """
+    rows = await list_transactions(user_id, month=month, category=category, limit=limit)
+    return {
+        "user_id": user_id,
+        "count":   len(rows),
+        "filters": {"month": month, "category": category, "limit": limit},
+        "transactions": rows,
+    }
+
+
+@app.get("/summary/{user_id}")
+async def get_summary(user_id: str, month: str | None = None):
+    """
+    Month-level aggregates: income, expense, saved, savings_rate, by_category.
+      ?month=YYYY-MM  — defaults to current month if omitted
+    """
+    return await month_summary(user_id, month=month)
+from db_transactions import update_transaction, delete_transaction_by_id
+
+
+class TransactionUpdate(BaseModel):
+    """Body for PATCH /transactions/{id}. All fields optional."""
+    amount:         float | None = None
+    category:       str | None = None
+    description:    str | None = None
+    merchant:       str | None = None
+    payment_method: str | None = None
+    notes:          str | None = None
+    transaction_at: str | None = None   # ISO date or datetime
+
+
+@app.patch("/transactions/{transaction_id}")
+async def patch_transaction(
+    transaction_id: str,
+    user_id: str,
+    body: TransactionUpdate,
+):
+    """
+    Update one or more fields of a transaction.
+      ?user_id=X   — must match the transaction's owner (authz check)
+    """
+    # Pydantic → dict, dropping unset fields so we only patch what the client sent.
+    # Without exclude_unset=True we'd overwrite every field to None on partial updates.
+    updates = body.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=400, detail="No fields to update")
+
+    result = await update_transaction(transaction_id, user_id, updates)
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Transaction not found or not owned by this user"
+        )
+    return {"success": True, "transaction": result}
+
+
+@app.delete("/transactions/{transaction_id}", status_code=204)
+async def delete_transaction_endpoint(transaction_id: str, user_id: str):
+    """
+    Delete a transaction by ID.
+      ?user_id=X   — must match the transaction's owner (authz check)
+    Returns 204 No Content on success (no body).
+    """
+    ok = await delete_transaction_by_id(transaction_id, user_id)
+    if not ok:
+        raise HTTPException(
+            status_code=404,
+            detail="Transaction not found or not owned by this user"
+        )
+    # Returning None → FastAPI sends empty body with the 204 status set above.
+    return None
+
+# ── Admin: reset-month kill switch ─────────────────────────────────────────
+# Destructive endpoint that wipes a user's transactions for one month PLUS
+# their entire chat history. Guarded by requiring a typed confirmation token
+# in the body — makes accidental calls (via UI misclicks or stray curls)
+# much harder. The real UI (Phase 5) will add a modal with "type DELETE".
+
+from db_transactions import reset_month
+
+
+class ResetMonthRequest(BaseModel):
+    user_id: str
+    month:   str        # "YYYY-MM"
+    confirm: str        # must equal exactly "RESET"
+
+
+@app.post("/admin/reset-month")
+async def admin_reset_month(body: ResetMonthRequest):
+    """
+    Wipe transactions for {user_id, month} AND all chat history for user.
+    Requires `confirm: "RESET"` in body as a safety interlock.
+    Budgets, goals, holdings, SIPs are NOT touched (span months).
+    """
+    if body.confirm != "RESET":
+        raise HTTPException(
+            status_code=400,
+            detail='Missing or wrong confirm token (must be "RESET")',
+        )
+
+    result = await reset_month(body.user_id, body.month)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error", "Reset failed"))
+
+    return result
+
+
+
+
+
+
+
+
 
 
 @app.get("/health")
