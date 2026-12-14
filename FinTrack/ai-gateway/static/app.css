@@ -1,0 +1,481 @@
+/* ============================================================================
+   FinTrack — App Styles
+   ============================================================================
+   This stylesheet is organized into 3 sections:
+     1. DESIGN TOKENS  — all design decisions (colors, spacing, type) as vars
+     2. RESET + BASE   — browser normalization + body/root defaults
+     3. COMPONENTS     — reusable building blocks (button, bubble, toast, etc.)
+
+   Rule of thumb: never write a raw color (#abc) or raw pixel value (20px)
+   anywhere below line 150. Always use a var(--token-name). This means we can
+   re-skin the entire app by editing ~30 lines at the top.
+   ============================================================================ */
+
+
+/* ─── 1. DESIGN TOKENS ───────────────────────────────────────────────────── */
+
+:root {
+  /* Surface colors — layered from "furthest back" to "most elevated" */
+  --surface-0:        #0a0e1a;   /* app background */
+  --surface-1:        #121726;   /* panel background (header, footer, cards) */
+  --surface-2:        #1a2036;   /* elevated (inputs, hover rows)            */
+  --surface-3:        #232b47;   /* most elevated (dropdowns, toasts)        */
+
+  /* Borders & dividers */
+  --border-subtle:    #202846;
+  --border-emphasis:  #2d3760;
+
+  /* Text — ordered from loudest to quietest */
+  --text-primary:     #ecf0fa;
+  --text-secondary:   #a8b0c9;
+  --text-muted:       #6b7290;
+  --text-disabled:    #4a5170;
+
+  /* Brand accents */
+  --accent:           #7c9cff;   /* primary brand / links / focus */
+  --accent-strong:    #a5b8ff;   /* hover state for accent        */
+  --accent-soft:      #2a3568;   /* backgrounds using accent      */
+
+  /* Semantic colors (feedback states) */
+  --success:          #4ad6b4;
+  --success-soft:     #1e3a30;
+  --warning:          #f5b84a;
+  --warning-soft:     #3a2e18;
+  --danger:           #ef4444;
+  --danger-soft:      #3a1620;
+
+  /* Message bubbles (chat-specific) */
+  --bubble-user:      #2a3568;
+  --bubble-ai:        #1a2342;
+  --bubble-error:     #3a1620;
+
+  /* Typography — scale (use these, not raw pixel values) */
+  --font-sans:        -apple-system, BlinkMacSystemFont, "SF Pro Text",
+                      "Segoe UI", Inter, system-ui, sans-serif;
+  --font-mono:        ui-monospace, SFMono-Regular, "SF Mono", Menlo,
+                      Consolas, monospace;
+
+  --text-xs:          11px;   /* captions, tool tags            */
+  --text-sm:          13px;   /* secondary UI, badges           */
+  --text-base:        15px;   /* body text, buttons, inputs     */
+  --text-lg:          18px;   /* section headings               */
+  --text-xl:          22px;   /* page titles                    */
+  --text-2xl:         28px;   /* hero numbers (summary totals)  */
+
+  /* Spacing scale — 4px grid */
+  --space-1:          4px;
+  --space-2:          8px;
+  --space-3:          12px;
+  --space-4:          16px;
+  --space-5:          20px;
+  --space-6:          24px;
+  --space-8:          32px;
+  --space-10:         40px;
+
+  /* Radius */
+  --radius-sm:        6px;
+  --radius-md:        10px;
+  --radius-lg:        14px;
+  --radius-pill:      999px;
+
+  /* Elevation */
+  --shadow-sm:        0 1px 2px   rgba(0, 0, 0, .3);
+  --shadow-md:        0 4px 12px  rgba(0, 0, 0, .35);
+  --shadow-lg:        0 10px 30px rgba(0, 0, 0, .4);
+
+  /* Motion — keep subtle, prod-grade */
+  --transition-fast:  120ms cubic-bezier(.4, 0, .2, 1);
+  --transition-base:  180ms cubic-bezier(.4, 0, .2, 1);
+
+  /* Layout */
+  --content-max:      820px;   /* max width for centered content */
+  --header-height:    60px;
+  --footer-height:    80px;
+}
+
+
+/* ─── 2. RESET + BASE ────────────────────────────────────────────────────── */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+body {
+  background: linear-gradient(180deg, var(--surface-0) 0%, #0d132b 100%);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.55;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Hide elements with [hidden] attribute (accessible way to hide) */
+[hidden] { display: none !important; }
+
+/* Scrollbars — thinner, less intrusive (webkit) */
+::-webkit-scrollbar          { width: 10px; height: 10px; }
+::-webkit-scrollbar-track    { background: transparent; }
+::-webkit-scrollbar-thumb    { background: var(--border-emphasis); border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-disabled); }
+
+
+/* ─── 3. COMPONENTS ──────────────────────────────────────────────────────── */
+
+/* ===== Header (top app bar — persists across all pages) ===== */
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-5);
+  height: var(--header-height);
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.app-logo {
+  font-size: var(--text-xl);
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  background: linear-gradient(90deg, var(--accent), var(--success));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Nav tabs inside header */
+.app-nav {
+  display: flex;
+  gap: var(--space-1);
+  margin-left: var(--space-6);
+}
+
+.app-nav a {
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  border-radius: var(--radius-sm);
+  transition: color var(--transition-fast), background var(--transition-fast);
+  position: relative;
+}
+.app-nav a:hover {
+  color: var(--text-primary);
+  background: var(--surface-2);
+}
+.app-nav a.is-active {
+  color: var(--accent-strong);
+}
+.app-nav a.is-active::after {
+  content: '';
+  position: absolute;
+  left: var(--space-3);
+  right: var(--space-3);
+  bottom: -14px;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+/* Header right-side status area */
+.header-status {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--success);
+}
+
+.user-pill {
+  padding: 3px var(--space-3);
+  background: var(--surface-2);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+
+/* ===== Buttons ===== */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  background: transparent;
+  color: var(--text-primary);
+}
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* Ghost button (header-style) */
+.btn-ghost {
+  color: var(--text-secondary);
+  border-color: var(--border-emphasis);
+}
+.btn-ghost:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--accent);
+}
+
+/* Primary button (send) */
+.btn-primary {
+  background: var(--accent);
+  color: var(--surface-0);
+  font-weight: 600;
+}
+.btn-primary:hover:not(:disabled) { filter: brightness(1.1); }
+.btn-primary:disabled {
+  background: var(--border-emphasis);
+  color: var(--text-disabled);
+}
+
+/* Danger button (destructive actions) */
+.btn-danger {
+  background: var(--danger);
+  color: #fff;
+  font-weight: 600;
+}
+.btn-danger:hover:not(:disabled) { filter: brightness(1.1); }
+
+/* Loading state — any button becomes "..." while an async op is pending */
+.btn.is-loading {
+  position: relative;
+  color: transparent !important;
+  pointer-events: none;
+}
+.btn.is-loading::after {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  color: var(--text-primary);
+  animation: spin 600ms linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+
+
+/* ===== Page container (each route renders inside this) ===== */
+.page {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.page[hidden] { display: none !important; }
+
+
+/* ===== Chat page ===== */
+.chat-main {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-5);
+  max-width: var(--content-max);
+  margin: 0 auto;
+  width: 100%;
+}
+
+.msg {
+  margin: var(--space-3) 0;
+  display: flex;
+  animation: msg-enter 240ms ease-out;
+}
+.msg.user { justify-content: flex-end; }
+
+@keyframes msg-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.bubble {
+  max-width: 78%;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+.msg.user  .bubble { background: var(--bubble-user); border-bottom-right-radius: var(--space-1); }
+.msg.ai    .bubble { background: var(--bubble-ai);   border-bottom-left-radius:  var(--space-1); }
+.msg.error .bubble {
+  background: var(--bubble-error);
+  border: 1px solid var(--danger);
+  color: #ffd4d4;
+}
+
+.tool-tags {
+  margin-top: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.tool-tag {
+  padding: 2px var(--space-2);
+  background: var(--accent-soft);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.thinking {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-style: italic;
+}
+.thinking .dots span {
+  display: inline-block;
+  width: 4px; height: 4px;
+  margin: 0 1px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  animation: blink 1.3s infinite;
+}
+.thinking .dots span:nth-child(2) { animation-delay: .2s; }
+.thinking .dots span:nth-child(3) { animation-delay: .4s; }
+@keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+
+
+/* ===== Empty state (shown when chat is new) ===== */
+.empty-state {
+  color: var(--text-secondary);
+  text-align: center;
+  margin-top: 20vh;
+  font-size: var(--text-sm);
+}
+.empty-state h2 {
+  color: var(--text-primary);
+  font-weight: 600;
+  margin-bottom: var(--space-2);
+  font-size: var(--text-xl);
+}
+.empty-state .hints {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
+  max-width: 500px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.empty-state .hint {
+  background: var(--surface-1);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: border-color var(--transition-fast);
+  text-align: left;
+}
+.empty-state .hint:hover { border-color: var(--accent); }
+
+
+/* ===== Chat footer (input area) ===== */
+.chat-footer {
+  background: var(--surface-1);
+  border-top: 1px solid var(--border-subtle);
+  padding: var(--space-4) var(--space-5);
+  flex-shrink: 0;
+}
+.input-row {
+  max-width: var(--content-max);
+  margin: 0 auto;
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-end;
+}
+
+.textarea {
+  flex: 1;
+  resize: none;
+  min-height: 44px;
+  max-height: 160px;
+  background: var(--surface-2);
+  color: var(--text-primary);
+  border: 1px solid var(--border-emphasis);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+  font: inherit;
+  outline: none;
+  transition: border-color var(--transition-fast);
+}
+.textarea:focus { border-color: var(--accent); }
+
+.footnote {
+  max-width: var(--content-max);
+  margin: var(--space-2) auto 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+
+/* ===== Toast notifications (bottom-right stack) ===== */
+.toast-container {
+  position: fixed;
+  bottom: var(--space-5);
+  right: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  z-index: 1000;
+  pointer-events: none;   /* clicks pass through empty area */
+}
+.toast {
+  background: var(--surface-3);
+  border: 1px solid var(--border-emphasis);
+  border-left-width: 3px;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--text-sm);
+  min-width: 280px;
+  max-width: 400px;
+  pointer-events: auto;
+  animation: toast-in 220ms ease-out;
+}
+.toast.is-leaving { animation: toast-out 220ms ease-in forwards; }
+.toast.success    { border-left-color: var(--success); }
+.toast.error      { border-left-color: var(--danger);  }
+.toast.info       { border-left-color: var(--accent);  }
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translateX(16px); }
+  to   { opacity: 1; transform: translateX(0);    }
+}
+@keyframes toast-out {
+  from { opacity: 1; transform: translateX(0);    }
+  to   { opacity: 0; transform: translateX(16px); }
+}
+
