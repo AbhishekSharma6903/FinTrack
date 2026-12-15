@@ -479,3 +479,289 @@ body {
   to   { opacity: 0; transform: translateX(16px); }
 }
 
+
+
+/* ===== Live month-summary badge (in header, right side) ===== */
+.month-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;   /* numbers align while counting */
+  white-space: nowrap;
+  margin-left: var(--space-5);
+}
+.month-badge-label {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.month-badge-sep {
+  color: var(--text-disabled);
+  opacity: 0.6;
+}
+.month-badge .mb-up   { color: var(--success); font-weight: 600; }
+.month-badge .mb-down { color: var(--warning); font-weight: 600; }
+
+/* Saved: color flips based on sign (set via data attribute from JS) */
+#mb-saved-wrap[data-sign="positive"] #mb-saved { color: var(--success); }
+#mb-saved-wrap[data-sign="negative"] #mb-saved { color: var(--warning); }
+
+/* Brief pulse animation when summary is refreshed (visual confirmation) */
+.month-badge.is-refreshing {
+  animation: badge-pulse 400ms ease-out;
+}
+@keyframes badge-pulse {
+  0%   { background: var(--surface-2); }
+  50%  { background: var(--accent-soft); }
+  100% { background: var(--surface-2); }
+}
+
+
+
+/* ===== Chat page: two-column body (messages + Today sidebar) ===== */
+.chat-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;        /* allows children to scroll instead of overflowing */
+  overflow: hidden;
+}
+
+/* chat-main already styled above (padding/max-width centered).
+   But because chat-main is no longer the direct child of .page, we need
+   to give it the flexibility to grow + its own scroll area. */
+.chat-body .chat-main {
+  flex: 1;
+  min-width: 0;         /* prevents flex children from forcing overflow */
+  max-width: none;      /* let it fill the left column; inner content still centers */
+}
+.chat-body .chat-main > .empty-state,
+.chat-body .chat-main > .msg {
+  max-width: var(--content-max);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* ===== Today sidebar ===== */
+.chat-sidebar {
+  flex: 0 0 280px;
+  background: var(--surface-1);
+  border-left: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  transition: flex-basis var(--transition-base);
+  overflow: hidden;
+}
+.chat-sidebar.is-collapsed {
+  flex: 0 0 44px;
+}
+.chat-sidebar.is-collapsed .sidebar-title,
+.chat-sidebar.is-collapsed .sidebar-body {
+  display: none;
+}
+.chat-sidebar.is-collapsed .sidebar-toggle {
+  transform: rotate(180deg);   /* arrow flips to show expand direction */
+}
+
+.sidebar-header {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+.sidebar-title {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.sidebar-toggle {
+  padding: 2px var(--space-2) !important;
+  min-width: 0;
+  font-size: var(--text-xs);
+  border: none !important;
+}
+
+.sidebar-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-3);
+}
+.sidebar-empty {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  text-align: center;
+  padding: var(--space-6) var(--space-3);
+  font-style: italic;
+}
+
+/* Individual transaction row in the sidebar */
+.sidebar-row {
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  margin-bottom: var(--space-2);
+  cursor: pointer;
+  transition: background var(--transition-fast), transform var(--transition-fast);
+  border: 1px solid transparent;
+}
+.sidebar-row:hover {
+  background: var(--surface-3);
+  border-color: var(--border-emphasis);
+}
+.sidebar-row:active { transform: scale(0.98); }
+
+.sidebar-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.sidebar-row-amount {
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.sidebar-row-amount.income { color: var(--success); }
+.sidebar-row-amount.expense { color: var(--warning); }
+.sidebar-row-time {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.sidebar-row-desc {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar-row-cat {
+  display: inline-block;
+  padding: 1px var(--space-2);
+  background: var(--accent-soft);
+  color: var(--text-secondary);
+  border-radius: var(--radius-pill);
+  font-size: 10px;
+  margin-top: 4px;
+}
+
+/* On narrower screens, hide the sidebar entirely (mobile upgrade later) */
+@media (max-width: 720px) {
+  .chat-sidebar { display: none; }
+}
+
+
+
+/* ===== <kbd> keys (inline keyboard key visual) ===== */
+kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  background: var(--surface-3);
+  border: 1px solid var(--border-emphasis);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-primary);
+  line-height: 1.5;
+  vertical-align: middle;
+  box-shadow: 0 1px 0 var(--surface-0);
+}
+
+/* ===== Modal (overlay + centered dialog) ===== */
+.modal-overlay {
+  position: fixed;
+  inset: 0;              /* top:0; right:0; bottom:0; left:0; */
+  background: rgba(10, 14, 26, 0.75);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+  animation: fade-in 180ms ease-out;
+}
+.modal-overlay[hidden] { display: none !important; }
+
+.modal {
+  background: var(--surface-1);
+  border: 1px solid var(--border-emphasis);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  width: min(480px, 92vw);
+  max-height: 90vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  animation: modal-rise 220ms ease-out;
+}
+@keyframes modal-rise {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0)    scale(1);    }
+}
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+.modal-header {
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.modal-header h3 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.modal-body {
+  padding: var(--space-5);
+  overflow-y: auto;
+}
+.modal-footnote {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.shortcut-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.shortcut-table td {
+  padding: var(--space-2) 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  vertical-align: middle;
+}
+.shortcut-table td:first-child {
+  width: 40%;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+/* ===== Page fade-in on first load (tiny polish) ===== */
+body {
+  animation: fade-in 260ms ease-out;
+}
+
+/* ===== Flash animation when input is focused by shortcut ===== */
+.textarea.is-flashed {
+  animation: input-flash 480ms ease-out;
+}
+@keyframes input-flash {
+  0%   { box-shadow: 0 0 0 0   var(--accent); }
+  40%  { box-shadow: 0 0 0 4px var(--accent-soft); }
+  100% { box-shadow: 0 0 0 0   transparent; }
+}
+

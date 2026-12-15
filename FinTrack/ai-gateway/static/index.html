@@ -24,6 +24,18 @@
       <a href="#/profile"      data-route-to="profile">Profile</a>
     </nav>
 
+    <!-- Live month summary. Updated on page load + after every chat response
+         that may have changed the data (handled in app.js via refresh hooks). -->
+    <div class="month-badge" id="month-badge" hidden>
+      <span class="month-badge-label" id="mb-label">Dec</span>
+      <span class="month-badge-sep">·</span>
+      <span class="month-badge-metric"><span class="mb-up">₹</span><span id="mb-in">0</span> in</span>
+      <span class="month-badge-sep">·</span>
+      <span class="month-badge-metric"><span class="mb-down">₹</span><span id="mb-out">0</span> out</span>
+      <span class="month-badge-sep">·</span>
+      <span class="month-badge-metric" id="mb-saved-wrap">₹<span id="mb-saved">0</span> saved</span>
+    </div>
+
     <div class="header-status">
       <span class="status-dot"></span>
       <span id="status-text">loading…</span>
@@ -36,20 +48,36 @@
 
   <!-- Page: Chat (default route) -->
   <section class="page" data-route="chat" id="page-chat">
-    <main class="chat-main" id="chat-main">
-      <!-- Empty state (hidden once first message is added) -->
-      <div class="empty-state" id="chat-empty">
-        <h2>Hey Abhishek 👋</h2>
-        <p>Tell me what you spent, your income, budgets, or goals. I'll remember.</p>
-        <div class="hints">
-          <div class="hint" data-prefill="I spent 300 on auto to office">💸 Log an expense — "I spent 300 on auto to office"</div>
-          <div class="hint" data-prefill="Set my food budget to 6000 per month">🎯 Set a budget — "Set my food budget to 6000"</div>
-          <div class="hint" data-prefill="How much did I spend this month?">📊 Ask for a summary — "How much did I spend this month?"</div>
-          <div class="hint" data-prefill="I want to save 50000 for a Macbook by March">🏆 Create a goal — "Save 50000 for a Macbook by March"</div>
+    <!-- Two-column body: scrollable chat on the left, Today sidebar on the right. -->
+    <div class="chat-body">
+      <main class="chat-main" id="chat-main">
+        <!-- Empty state (hidden once first message is added) -->
+        <div class="empty-state" id="chat-empty">
+          <h2>Hey Abhishek 👋</h2>
+          <p>Tell me what you spent, your income, budgets, or goals. I'll remember.</p>
+          <div class="hints">
+            <div class="hint" data-prefill="I spent 300 on auto to office">💸 Log an expense — "I spent 300 on auto to office"</div>
+            <div class="hint" data-prefill="Set my food budget to 6000 per month">🎯 Set a budget — "Set my food budget to 6000"</div>
+            <div class="hint" data-prefill="How much did I spend this month?">📊 Ask for a summary — "How much did I spend this month?"</div>
+            <div class="hint" data-prefill="I want to save 50000 for a Macbook by March">🏆 Create a goal — "Save 50000 for a Macbook by March"</div>
+          </div>
         </div>
-      </div>
-      <!-- Chat messages get appended here by app.js -->
-    </main>
+        <!-- Chat messages get appended here by app.js -->
+      </main>
+
+      <!-- Today sidebar. Collapses to a slim strip via the toggle button.
+           Populated from GET /transactions/{user_id} filtered to today's date. -->
+      <aside class="chat-sidebar" id="chat-sidebar">
+        <div class="sidebar-header">
+          <div class="sidebar-title">Today</div>
+          <button class="sidebar-toggle btn btn-ghost" id="sidebar-toggle" title="Collapse">◀</button>
+        </div>
+        <div class="sidebar-body" id="sidebar-body">
+          <div class="sidebar-empty" id="sidebar-empty">No entries yet today.</div>
+          <!-- rows appended by app.js -->
+        </div>
+      </aside>
+    </div>
 
     <footer class="chat-footer">
       <div class="input-row">
@@ -62,7 +90,7 @@
         <button id="chat-send" class="btn btn-primary">Send ▸</button>
         <button id="chat-reset" class="btn btn-ghost" title="Clear conversation history">🗑</button>
       </div>
-      <div class="footnote">Chat history persists across sessions.</div>
+      <div class="footnote">Chat history persists across sessions. Press <kbd>?</kbd> for shortcuts.</div>
     </footer>
   </section>
 
@@ -85,6 +113,30 @@
       </div>
     </main>
   </section>
+
+  <!-- ===== Keyboard-shortcuts help modal (toggled by '?' key) ===== -->
+  <div class="modal-overlay" id="help-modal" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Keyboard shortcuts</h3>
+        <button class="btn btn-ghost" id="help-close" title="Close (Esc)">✕</button>
+      </div>
+      <div class="modal-body">
+        <table class="shortcut-table">
+          <tr><td><kbd>/</kbd> or <kbd>⌘</kbd><kbd>K</kbd></td><td>Focus the chat input</td></tr>
+          <tr><td><kbd>⌘</kbd><kbd>Enter</kbd></td><td>Send message (from anywhere in textarea)</td></tr>
+          <tr><td><kbd>g</kbd> then <kbd>c</kbd></td><td>Go to Chat tab</td></tr>
+          <tr><td><kbd>g</kbd> then <kbd>t</kbd></td><td>Go to Transactions tab</td></tr>
+          <tr><td><kbd>g</kbd> then <kbd>p</kbd></td><td>Go to Profile tab</td></tr>
+          <tr><td><kbd>?</kbd></td><td>Show this help</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Close dialogs / unfocus input</td></tr>
+        </table>
+        <p class="modal-footnote">
+          On Windows/Linux, use <kbd>Ctrl</kbd> instead of <kbd>⌘</kbd>.
+        </p>
+      </div>
+    </div>
+  </div>
 
   <!-- All JS lives in app.js. Loaded at end of body so DOM is ready. -->
   <script src="/static/app.js"></script>
