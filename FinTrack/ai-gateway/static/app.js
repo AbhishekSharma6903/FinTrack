@@ -601,12 +601,322 @@ const shortcuts = (function () {
 
 
 
+/* ─── 6e. TRANSACTIONS PAGE (table + filter + inline edit + delete) ────── */
+/* Full Transactions page. Lazy-loads when the user navigates to #/transactions.
+   Uses three REST endpoints (all live on main):
+     GET    /transactions/{user_id}?month=YYYY-MM&category=X
+     PATCH  /transactions/{id}?user_id=X   body: {fields to update}
+     DELETE /transactions/{id}?user_id=X
+   After any mutation, refreshes the header month-badge and Today sidebar
+   so cross-page state stays honest. */
+
+const transactions = (function () {
+
+  /* ----- state (module-local — no leaky globals) ---------------------- */
+  let allRows       = [];     // last fetched rows (pre search-filter)
+  let currentFilter = { month: "", category: "", search: "" };
+  let isLoaded      = false;  // first-load guard; set true after first fetch
+  let editingTx     = null;   // the row currently open in the edit modal
+
+  /* ----- tiny helpers ------------------------------------------------- */
+  function $(id)        { return document.getElementById(id); }
+  function fmtMoney(n)  {
+    try { return new Intl.NumberFormat("en-IN").format(Math.round(n)); }
+    catch { return String(Math.round(n)); }
+  }
+  function fmtDate(iso) {
+    // "2026-12-15T14:03:00" → "15 Dec 2026"
+    try {
+      const d = new Date(iso);
+      return d.toLocaleDateString("en-IN",
+        { day: "2-digit", month: "short", year: "numeric" });
+    } catch { return iso; }
+  }
+  function toDateInput(iso) {
+    // "2026-12-15T14:03:00" → "2026-12-15" (for <input type=date>)
+    try { return new Date(iso).toISOString().slice(0, 10); }
+    catch { return ""; }
+  }
+  function escapeHtml(s) {
+    return String(s ?? "")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function currentMonthStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  }
+
+  /* ----- fetching + rendering ---------------------------------------- */
+
+  async function fetchRows() {
+    const params = new URLSearchParams();
+    if (currentFilter.month)    params.set("month",    currentFilter.month);
+    if (currentFilter.category) params.set("category", currentFilter.category);
+    params.set("limit", "500");
+
+    $("tx-loading").hidden = false;
+    $("tx-empty").hidden   = true;
+
+    try {
+      const data = await api.get(
+        `/transactions/${USER_ID}?${params.toString()}`
+      );
+      allRows = data.transactions || [];
+    } catch (err) {
+      toast.error("Could not load transactions: " + err.message);
+      allRows = [];
+    } finally {
+      $("tx-loading").hidden = true;
+    }
+    render();
+  }
+
+  function render() {
+    // Apply client-side search filter (server handles month+category).
+    const needle = currentFilter.search.trim().toLowerCase();
+    const rows = !needle ? allRows : allRows.filter((r) => {
+      const hay = `${r.description || ""} ${r.merchant || ""}`.toLowerCase();
+      return hay.includes(needle);
+    });
+
+    // Update stats strip
+    let income = 0, expense = 0;
+    rows.forEach((r) => {
+      if (r.type === "income") income  += Number(r.amount) || 0;
+      else                     expense += Number(r.amount) || 0;
+    });
+    $("tx-stat-count").textContent   = rows.length;
+    $("tx-stat-income").textContent  = "₹" + fmtMoney(income);
+    $("tx-stat-expense").textContent = "₹" + fmtMoney(expense);
+    const net = income - expense;
+    const netEl = $("tx-stat-net");
+    netEl.textContent    = (net < 0 ? "-₹" : "₹") + fmtMoney(Math.abs(net));
+    netEl.dataset.sign   = net < 0 ? "negative" : "positive";
+
+    // Update category <select> options from data we've seen
+    syncCategoryOptions();
+
+    // Render table body
+    const tbody = $("tx-tbody");
+    tbody.innerHTML = "";
+
+    if (rows.length === 0) {
+      $("tx-empty").hidden = false;
+      return;
+    }
+    $("tx-empty").hidden = true;
+
+    const frag = document.createDocumentFragment();
+    rows.forEach((r) => frag.appendChild(renderRow(r)));
+    tbody.appendChild(frag);
+  }
+
+  function renderRow(r) {
+    const tr = document.createElement("tr");
+    tr.className = "tx-row";
+    tr.dataset.id = r.id;
+
+    const typeCls  = r.type === "income" ? "income" : "expense";
+    const amountSign = r.type === "income" ? "+" : "-";
+
+    tr.innerHTML = `
+      <td class="tx-col-date">${escapeHtml(fmtDate(r.transaction_at))}</td>
+      <td class="tx-col-type"><span class="tx-type-pill ${typeCls}">${r.type}</span></td>
+      <td class="tx-col-cat">${escapeHtml(r.category || "—")}</td>
+      <td class="tx-col-desc">${escapeHtml(r.description || "")}</td>
+      <td class="tx-col-merchant">${escapeHtml(r.merchant || "")}</td>
+      <td class="tx-col-amount ${typeCls}">${amountSign}₹${fmtMoney(r.amount)}</td>
+      <td class="tx-col-actions">
+        <button class="btn btn-ghost tx-edit-btn" title="Edit">✎</button>
+      </td>
+    `;
+    // Row click → edit modal (except clicks on the actions column itself,
+    // where the button handles it separately — avoids double-opening).
+    tr.addEventListener("click", (e) => {
+      if (e.target.closest("button")) return;   // let the explicit btn handle it
+      openEdit(r);
+    });
+    tr.querySelector(".tx-edit-btn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      openEdit(r);
+    });
+    return tr;
+  }
+
+  function syncCategoryOptions() {
+    const sel = $("tx-category");
+    if (!sel) return;
+    const current = sel.value;
+    const cats = Array.from(new Set(allRows.map((r) => r.category).filter(Boolean)))
+                      .sort();
+    // Rebuild options (keep "All")
+    sel.innerHTML = '<option value="">All categories</option>' +
+      cats.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`)
+          .join("");
+    // Restore previous selection if still valid
+    if (current && cats.includes(current)) sel.value = current;
+  }
+
+  /* ----- edit modal --------------------------------------------------- */
+
+  function openEdit(r) {
+    editingTx = r;
+    $("tx-edit-id").value          = r.id;
+    $("tx-edit-amount").value      = r.amount ?? "";
+    $("tx-edit-category").value    = r.category || "";
+    $("tx-edit-date").value        = toDateInput(r.transaction_at);
+    $("tx-edit-description").value = r.description || "";
+    $("tx-edit-merchant").value    = r.merchant || "";
+    $("tx-edit-payment").value     = r.payment_method || "";
+    $("tx-edit-modal").hidden = false;
+    setTimeout(() => $("tx-edit-amount").focus(), 60);
+  }
+
+  function closeEdit() {
+    $("tx-edit-modal").hidden = true;
+    editingTx = null;
+  }
+
+  async function saveEdit(e) {
+    e.preventDefault();
+    if (!editingTx) return;
+
+    // Build a PATCH body with ONLY fields that actually changed — matches
+    // the gateway's exclude_unset semantics and avoids wiping values the
+    // user didn't touch.
+    const patch = {};
+    const amt = parseFloat($("tx-edit-amount").value);
+    if (!isNaN(amt) && amt !== Number(editingTx.amount)) patch.amount = amt;
+
+    const cat = $("tx-edit-category").value.trim();
+    if (cat && cat !== (editingTx.category || "")) patch.category = cat;
+
+    const date = $("tx-edit-date").value;
+    if (date && date !== toDateInput(editingTx.transaction_at)) {
+      patch.transaction_at = date;   // backend parses YYYY-MM-DD
+    }
+
+    const desc = $("tx-edit-description").value;
+    if (desc !== (editingTx.description || "")) patch.description = desc;
+
+    const merch = $("tx-edit-merchant").value;
+    if (merch !== (editingTx.merchant || "")) patch.merchant = merch;
+
+    const pay = $("tx-edit-payment").value;
+    if (pay !== (editingTx.payment_method || "")) patch.payment_method = pay;
+
+    if (Object.keys(patch).length === 0) {
+      toast.info("No changes to save");
+      closeEdit();
+      return;
+    }
+
+    const btn  = $("tx-edit-save");
+    const stop = loading(btn);
+    try {
+      await api.patch(
+        `/transactions/${editingTx.id}?user_id=${encodeURIComponent(USER_ID)}`,
+        patch
+      );
+      toast.success("Transaction updated");
+      closeEdit();
+      await fetchRows();         // reload table
+      summary.refresh();         // keep header badge honest
+      today.refresh();           // keep sidebar honest
+    } catch (err) {
+      toast.error("Update failed: " + err.message);
+    } finally {
+      stop();
+    }
+  }
+
+  async function deleteCurrent() {
+    if (!editingTx) return;
+    const label = editingTx.description || editingTx.merchant
+                 || editingTx.id.slice(0, 8);
+    if (!confirm(`Delete this transaction?\n\n  ₹${fmtMoney(editingTx.amount)} · ${editingTx.category} · ${label}\n\nThis cannot be undone.`)) return;
+
+    const btn  = $("tx-edit-delete");
+    const stop = loading(btn);
+    try {
+      await api.del(
+        `/transactions/${editingTx.id}?user_id=${encodeURIComponent(USER_ID)}`
+      );
+      toast.success("Transaction deleted");
+      closeEdit();
+      await fetchRows();
+      summary.refresh();
+      today.refresh();
+    } catch (err) {
+      toast.error("Delete failed: " + err.message);
+    } finally {
+      stop();
+    }
+  }
+
+
+  /* ----- wiring ------------------------------------------------------- */
+
+  function bind() {
+    // Filter inputs
+    $("tx-month").value = currentMonthStr();          // sensible default
+    currentFilter.month = $("tx-month").value;
+
+    $("tx-month").addEventListener("change", (e) => {
+      currentFilter.month = e.target.value;
+      fetchRows();
+    });
+    $("tx-category").addEventListener("change", (e) => {
+      currentFilter.category = e.target.value;
+      fetchRows();
+    });
+    // Search is purely client-side → no refetch, just re-render
+    let searchTimer = null;
+    $("tx-search").addEventListener("input", (e) => {
+      currentFilter.search = e.target.value;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(render, 120);
+    });
+    $("tx-refresh").addEventListener("click", fetchRows);
+
+    // Edit modal
+    $("tx-edit-close").addEventListener("click",  closeEdit);
+    $("tx-edit-cancel").addEventListener("click", closeEdit);
+    $("tx-edit-form").addEventListener("submit",  saveEdit);
+    $("tx-edit-delete").addEventListener("click", deleteCurrent);
+    // Click outside dialog = close
+    $("tx-edit-modal").addEventListener("click", (e) => {
+      if (e.target === $("tx-edit-modal")) closeEdit();
+    });
+  }
+
+  // Lazy-load on route enter. We hook into the shared 'route:changed' event
+  // emitted by the router — keeps the first render fast (chat only).
+  function onRouteChanged(e) {
+    if (e.detail && e.detail.route === "transactions" && !isLoaded) {
+      isLoaded = true;
+      fetchRows();
+    }
+  }
+
+  return {
+    bind,
+    onRouteChanged,
+    // Expose for other modules to trigger a reload when they mutate data
+    // (e.g. a future bulk-delete from the chat)
+    reload: fetchRows,
+  };
+})();
+
 
 /* ─── 7. BOOT ────────────────────────────────────────────────────────────── */
 
 async function boot() {
   renderRoute();
   chat.bindEvents();
+  transactions.bind();
+  window.addEventListener("route:changed", transactions.onRouteChanged);
 
   // Health check — shows tools_count + model in header status
   try {
@@ -623,7 +933,14 @@ async function boot() {
   await today.refresh();
   shortcuts.bind();
   modal.bindClose();
+
+  // If the user landed directly on #/transactions (deep link), trigger
+  // the lazy-load manually since the router already fired before we bound.
+  if (window.location.hash === "#/transactions") {
+    transactions.onRouteChanged({ detail: { route: "transactions" } });
+  }
 }
 
 document.addEventListener("DOMContentLoaded", boot);
+
 

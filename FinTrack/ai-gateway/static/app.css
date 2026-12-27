@@ -755,6 +755,251 @@ body {
   animation: fade-in 260ms ease-out;
 }
 
+
+/* ============================================================================
+   TRANSACTIONS PAGE (Phase 4)
+   ============================================================================
+   Filter bar + stats strip + table + edit modal. Uses only design tokens
+   defined above — no raw colors or px values here.
+   ============================================================================ */
+
+/* ── Outer wrapper: centered column with breathing room ──────────────────── */
+.tx-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  max-width: 1100px;
+  width: 100%;
+  margin: 0 auto;
+  padding: var(--space-5);
+  gap: var(--space-4);
+  min-height: 0;        /* allow table to scroll within flex parent */
+}
+
+/* ── Filter bar (sticky-ish at top of page) ──────────────────────────────── */
+.tx-filterbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.tx-filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 140px;
+}
+.tx-filter-grow { flex: 1; min-width: 220px; }
+
+.tx-filter-label {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+}
+
+/* Reused input style for every filter + modal field */
+.tx-input {
+  background: var(--surface-2);
+  color: var(--text-primary);
+  border: 1px solid var(--border-emphasis);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  font-size: var(--text-sm);
+  outline: none;
+  transition: border-color var(--transition-fast);
+}
+.tx-input:focus { border-color: var(--accent); }
+.tx-input::placeholder { color: var(--text-disabled); }
+
+.tx-filter-actions {
+  margin-left: auto;
+  display: flex;
+  gap: var(--space-2);
+}
+
+/* ── Stats strip ─────────────────────────────────────────────────────────── */
+.tx-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  font-variant-numeric: tabular-nums;
+}
+.tx-stat {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.tx-stat-label {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.tx-stat-income  { color: var(--success); }
+.tx-stat-expense { color: var(--warning); }
+#tx-stat-net[data-sign="negative"] { color: var(--danger); }
+#tx-stat-net[data-sign="positive"] { color: var(--success); }
+
+/* ── Table ───────────────────────────────────────────────────────────────── */
+.tx-table-scroll {
+  flex: 1;
+  overflow: auto;
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  min-height: 200px;
+  position: relative;
+}
+
+.tx-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.tx-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-2);
+  text-align: left;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  border-bottom: 1px solid var(--border-subtle);
+  z-index: 1;
+}
+
+.tx-table tbody td {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  vertical-align: middle;
+}
+
+.tx-row {
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+.tx-row:hover { background: var(--surface-2); }
+.tx-row:last-child td { border-bottom: none; }
+
+.tx-col-date     { white-space: nowrap; color: var(--text-secondary); width: 1%; }
+.tx-col-type     { width: 1%; }
+.tx-col-cat      { color: var(--text-secondary); width: 1%; white-space: nowrap; }
+.tx-col-desc,
+.tx-col-merchant {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tx-col-merchant { color: var(--text-muted); }
+.tx-col-amount   {
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  width: 1%;
+}
+.tx-col-amount.income  { color: var(--success); }
+.tx-col-amount.expense { color: var(--warning); }
+.tx-col-actions        { width: 1%; text-align: right; }
+.tx-edit-btn           { padding: 2px var(--space-2) !important; font-size: var(--text-sm); }
+
+/* Type pill shown in the Type column */
+.tx-type-pill {
+  display: inline-block;
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-pill);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.tx-type-pill.income  { background: var(--success-soft); color: var(--success); }
+.tx-type-pill.expense { background: var(--warning-soft); color: var(--warning); }
+
+/* ── Table empty + loading states ────────────────────────────────────────── */
+.tx-empty,
+.tx-loading {
+  padding: var(--space-8) var(--space-5);
+  text-align: center;
+  color: var(--text-muted);
+}
+.tx-empty h3 {
+  color: var(--text-primary);
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+.tx-empty p { margin: 0; font-size: var(--text-sm); }
+.tx-loading { font-size: var(--text-sm); font-style: italic; }
+
+/* ── Edit modal (extends generic .modal) ─────────────────────────────────── */
+.tx-edit-modal { width: min(540px, 92vw); }
+
+.tx-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.tx-edit-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.tx-edit-row label {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+}
+
+.tx-edit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+}
+.tx-edit-actions-right {
+  display: flex;
+  gap: var(--space-2);
+}
+
+/* ── Mobile: collapse columns + stack filters ────────────────────────────── */
+@media (max-width: 720px) {
+  .tx-wrap { padding: var(--space-3); }
+  .tx-filterbar { flex-direction: column; align-items: stretch; }
+  .tx-filter-actions { margin-left: 0; }
+  .tx-col-merchant,
+  .tx-col-type { display: none; }
+  .tx-col-desc { max-width: 160px; }
+}
+
+
 /* ===== Flash animation when input is focused by shortcut ===== */
 .textarea.is-flashed {
   animation: input-flash 480ms ease-out;
@@ -764,4 +1009,5 @@ body {
   40%  { box-shadow: 0 0 0 4px var(--accent-soft); }
   100% { box-shadow: 0 0 0 0   transparent; }
 }
+
 

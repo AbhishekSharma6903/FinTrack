@@ -94,15 +94,126 @@
     </footer>
   </section>
 
-  <!-- Page: Transactions (placeholder — to be built in Phase 4) -->
+  <!-- Page: Transactions — full table with filter + inline edit + delete.
+       Data: GET /transactions/{user_id}, PATCH /transactions/{id}, DELETE /transactions/{id}
+       All mutations trigger a refresh of the header month-badge. -->
   <section class="page" data-route="transactions" id="page-transactions" hidden>
-    <main class="chat-main">
-      <div class="empty-state">
-        <h2>Transactions</h2>
-        <p>Full table view with inline edit coming in Phase 4.</p>
+    <div class="tx-wrap">
+
+      <!-- ── Filter bar (sticky top of page) ─────────────────────────────── -->
+      <div class="tx-filterbar">
+        <div class="tx-filter-group">
+          <label class="tx-filter-label" for="tx-month">Month</label>
+          <input type="month" id="tx-month" class="tx-input" />
+        </div>
+        <div class="tx-filter-group">
+          <label class="tx-filter-label" for="tx-category">Category</label>
+          <select id="tx-category" class="tx-input">
+            <option value="">All categories</option>
+            <!-- options populated by app.js based on data seen -->
+          </select>
+        </div>
+        <div class="tx-filter-group tx-filter-grow">
+          <label class="tx-filter-label" for="tx-search">Search</label>
+          <input type="text" id="tx-search" class="tx-input"
+                 placeholder="Description or merchant…" />
+        </div>
+        <div class="tx-filter-actions">
+          <button id="tx-refresh" class="btn btn-ghost" title="Reload">↻ Refresh</button>
+        </div>
       </div>
-    </main>
+
+      <!-- ── Quick stats strip (count + totals for current filter) ──────── -->
+      <div class="tx-stats" id="tx-stats">
+        <span class="tx-stat"><span class="tx-stat-label">Rows</span> <span id="tx-stat-count">0</span></span>
+        <span class="tx-stat"><span class="tx-stat-label">Income</span> <span class="tx-stat-income" id="tx-stat-income">₹0</span></span>
+        <span class="tx-stat"><span class="tx-stat-label">Expense</span> <span class="tx-stat-expense" id="tx-stat-expense">₹0</span></span>
+        <span class="tx-stat"><span class="tx-stat-label">Net</span> <span id="tx-stat-net">₹0</span></span>
+      </div>
+
+      <!-- ── Table ──────────────────────────────────────────────────────── -->
+      <div class="tx-table-scroll">
+        <table class="tx-table">
+          <thead>
+            <tr>
+              <th class="tx-col-date">Date</th>
+              <th class="tx-col-type">Type</th>
+              <th class="tx-col-cat">Category</th>
+              <th class="tx-col-desc">Description</th>
+              <th class="tx-col-merchant">Merchant</th>
+              <th class="tx-col-amount">Amount</th>
+              <th class="tx-col-actions"></th>
+            </tr>
+          </thead>
+          <tbody id="tx-tbody">
+            <!-- rows appended by app.js -->
+          </tbody>
+        </table>
+
+        <!-- Empty state (shown when no rows match current filter) -->
+        <div class="tx-empty" id="tx-empty" hidden>
+          <h3>No transactions</h3>
+          <p>Try a different month or clear the search. You can also log one from the Chat tab.</p>
+        </div>
+
+        <!-- Loading state (shown during fetch) -->
+        <div class="tx-loading" id="tx-loading" hidden>Loading transactions…</div>
+      </div>
+    </div>
   </section>
+
+  <!-- ── Edit modal (opened when a table row is clicked) ─────────────────── -->
+  <div class="modal-overlay" id="tx-edit-modal" hidden>
+    <div class="modal tx-edit-modal">
+      <div class="modal-header">
+        <h3>Edit transaction</h3>
+        <button class="btn btn-ghost" id="tx-edit-close" title="Close (Esc)">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="tx-edit-form" class="tx-edit-form" autocomplete="off">
+          <input type="hidden" id="tx-edit-id" />
+
+          <div class="tx-edit-row">
+            <label for="tx-edit-amount">Amount (₹)</label>
+            <input id="tx-edit-amount" type="number" step="0.01" min="0" class="tx-input" required />
+          </div>
+
+          <div class="tx-edit-row">
+            <label for="tx-edit-category">Category</label>
+            <input id="tx-edit-category" type="text" class="tx-input" />
+          </div>
+
+          <div class="tx-edit-row">
+            <label for="tx-edit-date">Date</label>
+            <input id="tx-edit-date" type="date" class="tx-input" />
+          </div>
+
+          <div class="tx-edit-row">
+            <label for="tx-edit-description">Description</label>
+            <input id="tx-edit-description" type="text" class="tx-input" />
+          </div>
+
+          <div class="tx-edit-row">
+            <label for="tx-edit-merchant">Merchant</label>
+            <input id="tx-edit-merchant" type="text" class="tx-input" />
+          </div>
+
+          <div class="tx-edit-row">
+            <label for="tx-edit-payment">Payment method</label>
+            <input id="tx-edit-payment" type="text" class="tx-input" />
+          </div>
+
+          <div class="tx-edit-actions">
+            <button type="button" class="btn btn-danger" id="tx-edit-delete">🗑 Delete</button>
+            <div class="tx-edit-actions-right">
+              <button type="button" class="btn btn-ghost" id="tx-edit-cancel">Cancel</button>
+              <button type="submit" class="btn btn-primary" id="tx-edit-save">Save changes</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
 
   <!-- Page: Profile (placeholder — to be built in Phase 5) -->
   <section class="page" data-route="profile" id="page-profile" hidden>

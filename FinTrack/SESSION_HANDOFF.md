@@ -1,0 +1,246 @@
+# FinTrack — Session Handoff
+
+> **Purpose of this file:** if you (or another AI/dev) lose context and open
+> a fresh session, read this top-to-bottom and you'll know **exactly** what
+> FinTrack is, where we are in the roadmap, and what the next task is.
+>
+> Keep it short. Update the "Current state" + "Next up" sections every time
+> you finish a chunk of work. Treat it like a changelog you actually use.
+
+---
+
+## 1. One-paragraph project summary
+
+**FinTrack** is an AI-first personal-finance assistant. The user chats in
+plain English; an `ai-gateway` (FastAPI) runs an agentic tool-calling loop
+against an OpenAI-compatible LLM (Groq by default, swappable to Ollama /
+Gemini via `.env`). The gateway talks to **5 MCP microservices** —
+`expense` (:8001), `budget` (:8002), `invest` (:8003), `insights` (:8004),
+`goals` (:8005) — exposing **30 tools** in total. Everything runs on
+Docker Compose with Postgres 16 + Redis 7. There's a web UI served from
+the gateway at `/` (vanilla JS, no build step).
+
+See `Readme.md` for the full pitch and `PROJECT_DEEP_DIVE.md` for the
+441-line engineering walkthrough.
+
+---
+
+## 2. Repo map (only the parts that matter day-to-day)
+
+```
+FinTrack/
+├── docker-compose.yml          8 containers: gateway + 5 MCP + postgres + redis
+├── .env / .env.example         AI_BASE_URL, AI_API_KEY, AI_MODEL live here
+│
+├── ai-gateway/                 FastAPI on :8000
+│   ├── main.py                 /chat (agentic loop), /conversations/*,
+│   │                           /transactions/*, /summary/*, /admin/reset-month,
+│   │                           /health, serves /static + "/"
+│   ├── mcp_client.py           Discovers + calls MCP servers
+│   ├── memory.py               Postgres-backed chat history (conversations table)
+│   ├── db_transactions.py      Direct DB access for UI endpoints (list/patch/delete/reset)
+│   └── static/
+│       ├── index.html          Header + 3 pages (Chat, Transactions, Profile)
+│       ├── app.css             All styles. Design tokens at top (lines 15-94)
+│       └── app.js              Modules: api, toast, loading, router, chat,
+│                               summary (month badge), today (sidebar),
+│                               transactions (table + edit), modal, shortcuts, boot
+│
+├── mcp-servers/
+│   ├── expense-server/         :8001 — 5 tools (log_expense, log_income, ...)
+│   ├── budget-server/          :8002 — 7 tools (set_budget, check_budget_on_expense, ...)
+│   ├── invest-server/          :8003 — 6 tools (add_holding, get_live_price, ...)
+│   ├── insights-server/        :8004 — 5 tools (read-only aggregator)
+│   └── goals-server/           :8005 — 7 tools (create_goal, get_habit_status, ...)
+│
+├── LESSONS.md                  Real bugs we hit + root causes — interview-friendly
+├── Imp commands.md             Docker/psql/curl/git cheat sheet
+├── DEMO_RUN_SHEET.md           Verified demo script (Bruno numbers + curl)
+└── SESSION_HANDOFF.md          ← this file
+```
+
+---
+
+## 3. How to run it (every time)
+
+```bash
+cd "/Users/i749349/Desktop/MCP PROJECT/FinTrack"
+
+# First time / after image changes
+docker compose up --build -d
+
+# After a code change in gateway JS/HTML/CSS → static files are
+# volume-mounted, no rebuild needed. Hard-refresh the browser (Cmd+Shift+R).
+
+# After a code change in Python → restart the one service
+docker compose restart ai-gateway
+
+# Watch logs
+docker compose logs -f ai-gateway
+
+# Sanity: gateway up + tools discovered
+curl -s http://localhost:8000/health | python3 -m json.tool
+# Expect: tools_count: 30, memory: enabled
+
+# Open the UI
+open http://localhost:8000/
+```
+
+More recipes (psql, clean-slate SQL, git flow) are in `Imp commands.md`.
+
+---
+
+## 4. Current state (as of this handoff)
+
+- **Branch:** `feat/ui-chat-redesign` (local + pushed to `origin`)
+- **Base:** `main` already has prod-grade UI foundation **+** REST
+  endpoints for the UI (PRs #7 and #8)
+- **Session 5 UI redesign — phase tracker:**
+
+  | Phase | Scope                                                              | Status |
+  |-------|--------------------------------------------------------------------|--------|
+  | 1–2   | Prod-grade UI foundation (design tokens, router, toasts, loading)  | ✅ merged (PR #7) |
+  | 2b    | REST endpoints for UI (`/transactions`, `/summary`, kill-switch)   | ✅ merged (PR #8) |
+  | 3     | Live month-badge, Today sidebar, keyboard shortcuts                | ✅ committed on `feat/ui-chat-redesign` |
+  | **4** | **Transactions page (table + filter + inline edit + delete)**      | 🚧 **in progress** — this session |
+  | 5     | Profile page: kill-switch (reset-month) UI + settings              | ⏳ next |
+  | 6     | Charts (net-worth timeline, category trends) + mobile polish       | ⏳ later |
+
+### What exists but is NOT wired to a UI yet (so you can plan phases)
+
+Backend endpoints that are ready and waiting:
+
+| Endpoint                                    | Who uses it today        | Who should |
+|---------------------------------------------|--------------------------|------------|
+| `GET  /transactions/{user_id}`              | Today-sidebar + Phase 4  | — |
+| `GET  /summary/{user_id}`                   | Month-badge              | charts (phase 6) |
+| `PATCH /transactions/{id}?user_id=`         | Phase 4 edit modal       | — |
+| `DELETE /transactions/{id}?user_id=`        | Phase 4 delete button    | — |
+| `POST /admin/reset-month` (needs `confirm:"RESET"`) | *(nobody yet)*   | **Phase 5 profile** |
+| `GET  /conversations/{user_id}` + `DELETE`  | Chat page (load + reset) | — |
+
+---
+
+## 5. Next up — exact TODO list
+
+### Phase 4 — Transactions page (this session)
+
+- [x] Replace the `<section data-route="transactions">` placeholder in
+      `index.html` with: filter bar (month picker + category + search +
+      refresh) + stats strip + table + edit modal.
+- [x] Add a `transactions` module in `app.js`:
+      - lazy-loads on route enter (`route:changed` event)
+      - `GET /transactions/{USER_ID}?month=...&category=...` + client-side
+        search filter over `description/merchant`
+      - row click → open edit modal pre-filled with current values
+      - Save → `PATCH /transactions/{id}?user_id=...` with changed fields only
+      - Delete → confirm → `DELETE /transactions/{id}?user_id=...` + toast
+      - After any mutation: `summary.refresh()` + `today.refresh()` + reload table
+- [x] Add CSS for filter-bar + stats strip + table + edit-modal (reuse
+      design tokens, no raw colours/px below the token block).
+- [ ] Verify end-to-end: filter by month, edit a txn, delete a txn, confirm
+      the header badge pulses + sidebar updates.
+
+### Phase 5 — Profile page (next session)
+
+- [ ] Replace the Profile placeholder with:
+      - display current `user_id`, model, provider, tools_count (from `/health`)
+      - **Danger zone** card:
+          - "Reset this month" → modal asking user to type `RESET` →
+            `POST /admin/reset-month` with `{user_id, month, confirm:"RESET"}`
+          - "Clear chat history" → reuse existing `DELETE /conversations/{user_id}`
+      - Keyboard-shortcut list (static from help modal, nice to show)
+- [ ] After reset-month: refresh summary badge, today sidebar, transactions
+      table (if visible), and show toast with counts returned by API.
+
+### Phase 6 — (backlog, not now)
+
+- [ ] Charts page: net-worth timeline, category-trends sparkline, uses
+      `insights-server` tools or a new `/charts/*` endpoint.
+- [ ] Mobile layout: today sidebar currently hidden `<720px`, needs a
+      bottom-sheet pattern.
+- [ ] RAG over `conversations` once history gets long enough.
+- [ ] Alembic migrations (schema is still `create_all()` on startup).
+
+---
+
+## 6. Non-obvious things to remember
+
+Short list of gotchas we've already paid the price for. Also captured in
+`LESSONS.md` with full post-mortems — read that before touching DB /
+LLM / tool-schema code.
+
+- **Enums are stored lowercase** in the DB (`values_callable` set in each
+  `models.py`). Any new tool that filters on `category` must compare
+  lowercase, or match fails silently.
+- **`transaction_date` on `log_expense`/`log_income`** is ISO
+  `YYYY-MM-DD`, optional, parsed by `_parse_tx_date()` server-side.
+  Never add a tool that implicitly uses `datetime.utcnow()` without
+  letting the LLM override.
+- **Groq free tier has ~8000 TPM.** Memory window is capped at 10
+  messages in `memory.load_history()`. If you add more context,
+  measure first.
+- **Port 5432 is taken on host by Homebrew Postgres.** Docker maps
+  **host 5433 → container 5432**. Use `localhost:5433` from the Mac,
+  `postgres:5432` from inside containers.
+- **Use `openai/gpt-oss-120b`, NOT `-20b`.** The 20b model emits
+  malformed JSON for tools with no required params. See LESSONS.md #4.
+- **`user_id` is injected server-side**, not accepted from the LLM.
+  Don't declare it in any tool schema. (See the system prompt in
+  `main.py`.)
+- **Static files are volume-mounted** — HTML/CSS/JS edits are live on
+  refresh, Python needs `docker compose restart ai-gateway`.
+- **No build step.** Vanilla JS, no framework, no TS. Keep it that way
+  unless there's a strong reason.
+
+---
+
+## 7. Git / PR discipline
+
+Branch prefix convention:
+- `feat/` new user-visible feature
+- `fix/` bug fix
+- `refactor/` code change, no behaviour change
+- `chore/` tooling / config / cleanup
+- `docs/` docs only
+
+Commit style used on this project (interview-friendly):
+
+```
+short subject line, lowercase, imperative
+
+Short "why" paragraph.
+
+- bullet of concrete change 1
+- bullet of concrete change 2
+
+Verified:
+  - <one sentence per thing you actually tested>
+```
+
+See `git log --oneline main..HEAD` on this branch for live examples.
+
+---
+
+## 8. If you're an AI reading this with zero prior context
+
+Do this in order:
+
+1. Read this file (§1 → §7).
+2. `git log --oneline -15` to see recent arc.
+3. `git status` + `git diff --stat main..HEAD` to see what's uncommitted
+   or diverged from main.
+4. Open the file mentioned in **"Next up"** §5 and continue from the
+   first unchecked box.
+5. Before editing anything LLM-adjacent (system prompt, tool schemas,
+   DB enums), read `LESSONS.md` — every entry there is a bug we have
+   already debugged. Don't re-pay that cost.
+6. When you finish a chunk: update §4 (status table) and §5 (tick the
+   checkbox, add the next phase's TODOs) in this file, then commit
+   everything together.
+
+---
+
+*Last updated: Phase 4 — Transactions page UI being wired up. Keep this
+short, truthful, and maintained. If it drifts, future-you is the one
+who pays.*
