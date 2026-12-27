@@ -21,8 +21,20 @@
     <nav class="app-nav">
       <a href="#/chat"         data-route-to="chat">Chat</a>
       <a href="#/transactions" data-route-to="transactions">Transactions</a>
-      <a href="#/profile"      data-route-to="profile">Profile</a>
+      <a href="#/insights"     data-route-to="insights">Insights</a>
     </nav>
+
+    <!-- Live month summary. Updated on page load + after every chat response
+         that may have changed the data (handled in app.js via refresh hooks). -->
+    <div class="month-badge" id="month-badge" hidden>
+      <span class="month-badge-label" id="mb-label">Dec</span>
+      <span class="month-badge-sep">·</span>
+      <span class="month-badge-metric"><span class="mb-up">₹</span><span id="mb-in">0</span> in</span>
+      <span class="month-badge-sep">·</span>
+      <span class="month-badge-metric"><span class="mb-down">₹</span><span id="mb-out">0</span> out</span>
+      <span class="month-badge-sep">·</span>
+      <span class="month-badge-metric" id="mb-saved-wrap">₹<span id="mb-saved">0</span> saved</span>
+    </div>
 
     <div class="header-status">
       <span class="status-dot"></span>
@@ -36,20 +48,36 @@
 
   <!-- Page: Chat (default route) -->
   <section class="page" data-route="chat" id="page-chat">
-    <main class="chat-main" id="chat-main">
-      <!-- Empty state (hidden once first message is added) -->
-      <div class="empty-state" id="chat-empty">
-        <h2>Hey Abhishek 👋</h2>
-        <p>Tell me what you spent, your income, budgets, or goals. I'll remember.</p>
-        <div class="hints">
-          <div class="hint" data-prefill="I spent 300 on auto to office">💸 Log an expense — "I spent 300 on auto to office"</div>
-          <div class="hint" data-prefill="Set my food budget to 6000 per month">🎯 Set a budget — "Set my food budget to 6000"</div>
-          <div class="hint" data-prefill="How much did I spend this month?">📊 Ask for a summary — "How much did I spend this month?"</div>
-          <div class="hint" data-prefill="I want to save 50000 for a Macbook by March">🏆 Create a goal — "Save 50000 for a Macbook by March"</div>
+    <!-- Two-column body: scrollable chat on the left, Today sidebar on the right. -->
+    <div class="chat-body">
+      <main class="chat-main" id="chat-main">
+        <!-- Empty state (hidden once first message is added) -->
+        <div class="empty-state" id="chat-empty">
+          <h2>Hey Abhishek 👋</h2>
+          <p>Tell me what you spent, your income, budgets, or goals. I'll remember.</p>
+          <div class="hints">
+            <div class="hint" data-prefill="I spent 300 on auto to office">💸 Log an expense — "I spent 300 on auto to office"</div>
+            <div class="hint" data-prefill="Set my food budget to 6000 per month">🎯 Set a budget — "Set my food budget to 6000"</div>
+            <div class="hint" data-prefill="How much did I spend this month?">📊 Ask for a summary — "How much did I spend this month?"</div>
+            <div class="hint" data-prefill="I want to save 50000 for a Macbook by March">🏆 Create a goal — "Save 50000 for a Macbook by March"</div>
+          </div>
         </div>
-      </div>
-      <!-- Chat messages get appended here by app.js -->
-    </main>
+        <!-- Chat messages get appended here by app.js -->
+      </main>
+
+      <!-- Today sidebar. Collapses to a slim strip via the toggle button.
+           Populated from GET /transactions/{user_id} filtered to today's date. -->
+      <aside class="chat-sidebar" id="chat-sidebar">
+        <div class="sidebar-header">
+          <div class="sidebar-title">Today</div>
+          <button class="sidebar-toggle btn btn-ghost" id="sidebar-toggle" title="Collapse">◀</button>
+        </div>
+        <div class="sidebar-body" id="sidebar-body">
+          <div class="sidebar-empty" id="sidebar-empty">No entries yet today.</div>
+          <!-- rows appended by app.js -->
+        </div>
+      </aside>
+    </div>
 
     <footer class="chat-footer">
       <div class="input-row">
@@ -62,29 +90,310 @@
         <button id="chat-send" class="btn btn-primary">Send ▸</button>
         <button id="chat-reset" class="btn btn-ghost" title="Clear conversation history">🗑</button>
       </div>
-      <div class="footnote">Chat history persists across sessions.</div>
+      <div class="footnote">Chat history persists across sessions. Press <kbd>?</kbd> for shortcuts.</div>
     </footer>
   </section>
 
-  <!-- Page: Transactions (placeholder — to be built in Phase 4) -->
+  <!-- Page: Transactions — full table with filter + inline edit + delete.
+       Data: GET /transactions/{user_id}, PATCH /transactions/{id}, DELETE /transactions/{id}
+       All mutations trigger a refresh of the header month-badge. -->
   <section class="page" data-route="transactions" id="page-transactions" hidden>
-    <main class="chat-main">
-      <div class="empty-state">
-        <h2>Transactions</h2>
-        <p>Full table view with inline edit coming in Phase 4.</p>
+    <div class="tx-wrap">
+
+      <!-- ── Filter bar (sticky top of page) ─────────────────────────────── -->
+      <div class="tx-filterbar">
+        <div class="tx-filter-group">
+          <label class="tx-filter-label" for="tx-month">Month</label>
+          <input type="month" id="tx-month" class="tx-input" />
+        </div>
+        <div class="tx-filter-group">
+          <label class="tx-filter-label" for="tx-category">Category</label>
+          <select id="tx-category" class="tx-input">
+            <option value="">All categories</option>
+            <!-- options populated by app.js based on data seen -->
+          </select>
+        </div>
+        <div class="tx-filter-group tx-filter-grow">
+          <label class="tx-filter-label" for="tx-search">Search</label>
+          <input type="text" id="tx-search" class="tx-input"
+                 placeholder="Description or merchant…" />
+        </div>
+        <div class="tx-filter-actions">
+          <button id="tx-refresh" class="btn btn-ghost" title="Reload">↻ Refresh</button>
+        </div>
       </div>
-    </main>
+
+      <!-- ── Quick stats strip (count + totals for current filter) ──────── -->
+      <div class="tx-stats" id="tx-stats">
+        <span class="tx-stat"><span class="tx-stat-label">Rows</span> <span id="tx-stat-count">0</span></span>
+        <span class="tx-stat"><span class="tx-stat-label">Income</span> <span class="tx-stat-income" id="tx-stat-income">₹0</span></span>
+        <span class="tx-stat"><span class="tx-stat-label">Expense</span> <span class="tx-stat-expense" id="tx-stat-expense">₹0</span></span>
+        <span class="tx-stat"><span class="tx-stat-label">Net</span> <span id="tx-stat-net">₹0</span></span>
+      </div>
+
+      <!-- ── Table ──────────────────────────────────────────────────────── -->
+      <div class="tx-table-scroll">
+        <table class="tx-table">
+          <thead>
+            <tr>
+              <th class="tx-col-date">Date</th>
+              <th class="tx-col-type">Type</th>
+              <th class="tx-col-cat">Category</th>
+              <th class="tx-col-desc">Description</th>
+              <th class="tx-col-merchant">Merchant</th>
+              <th class="tx-col-amount">Amount</th>
+              <th class="tx-col-actions"></th>
+            </tr>
+          </thead>
+          <tbody id="tx-tbody">
+            <!-- rows appended by app.js -->
+          </tbody>
+        </table>
+
+        <!-- Empty state (shown when no rows match current filter) -->
+        <div class="tx-empty" id="tx-empty" hidden>
+          <h3>No transactions</h3>
+          <p>Try a different month or clear the search. You can also log one from the Chat tab.</p>
+        </div>
+
+        <!-- Loading state (shown during fetch) -->
+        <div class="tx-loading" id="tx-loading" hidden>Loading transactions…</div>
+      </div>
+    </div>
   </section>
 
-  <!-- Page: Profile (placeholder — to be built in Phase 5) -->
-  <section class="page" data-route="profile" id="page-profile" hidden>
-    <main class="chat-main">
-      <div class="empty-state">
-        <h2>Profile</h2>
-        <p>Kill-switch and settings coming in Phase 5.</p>
+  <!-- ── Edit modal (opened when a table row is clicked) ─────────────────── -->
+  <div class="modal-overlay" id="tx-edit-modal" hidden>
+    <div class="modal tx-edit-modal">
+      <div class="modal-header">
+        <h3>Edit transaction</h3>
+        <button class="btn btn-ghost" id="tx-edit-close" title="Close (Esc)">✕</button>
       </div>
-    </main>
+      <div class="modal-body">
+        <form id="tx-edit-form" class="tx-edit-form" autocomplete="off">
+          <input type="hidden" id="tx-edit-id" />
+
+          <div class="tx-edit-row">
+            <label for="tx-edit-amount">Amount (₹)</label>
+            <input id="tx-edit-amount" type="number" step="0.01" min="0" class="tx-input" required />
+          </div>
+
+          <div class="tx-edit-row">
+            <label for="tx-edit-category">Category</label>
+            <input id="tx-edit-category" type="text" class="tx-input" />
+          </div>
+
+          <div class="tx-edit-row">
+            <label for="tx-edit-date">Date</label>
+            <input id="tx-edit-date" type="date" class="tx-input" />
+          </div>
+
+          <div class="tx-edit-row">
+            <label for="tx-edit-description">Description</label>
+            <input id="tx-edit-description" type="text" class="tx-input" />
+          </div>
+
+          <div class="tx-edit-row">
+            <label for="tx-edit-merchant">Merchant</label>
+            <input id="tx-edit-merchant" type="text" class="tx-input" />
+          </div>
+
+          <div class="tx-edit-row">
+            <label for="tx-edit-payment">Payment method</label>
+            <input id="tx-edit-payment" type="text" class="tx-input" />
+          </div>
+
+          <div class="tx-edit-actions">
+            <button type="button" class="btn btn-danger" id="tx-edit-delete">🗑 Delete</button>
+            <div class="tx-edit-actions-right">
+              <button type="button" class="btn btn-ghost" id="tx-edit-cancel">Cancel</button>
+              <button type="submit" class="btn btn-primary" id="tx-edit-save">Save changes</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Page: Insights — month-level visuals + a tucked-away danger zone.
+       Renamed from "Profile" in Session 5 Phase 6. Install info + shortcuts
+       were removed (the shortcuts modal still lives behind '?'). -->
+  <section class="page" data-route="insights" id="page-insights" hidden>
+    <div class="insights-wrap">
+
+      <!-- ── Month picker + title ───────────────────────────────────────── -->
+      <div class="insights-header">
+        <div>
+          <h1 class="insights-title">Your month in numbers</h1>
+          <p class="insights-sub" id="in-sub">Pick a month to inspect.</p>
+        </div>
+        <input type="month" id="in-month" class="tx-input insights-month" />
+      </div>
+
+      <!-- ── KPI tiles: Income / Expense / Saved / Savings rate ─────────── -->
+      <div class="insights-kpis">
+        <div class="kpi kpi-income">
+          <div class="kpi-label">Income</div>
+          <div class="kpi-value"><span class="kpi-unit">₹</span><span id="in-k-income">0</span></div>
+          <div class="kpi-sub" id="in-k-income-sub">—</div>
+        </div>
+        <div class="kpi kpi-expense">
+          <div class="kpi-label">Expense</div>
+          <div class="kpi-value"><span class="kpi-unit">₹</span><span id="in-k-expense">0</span></div>
+          <div class="kpi-sub" id="in-k-expense-sub">—</div>
+        </div>
+        <div class="kpi kpi-saved">
+          <div class="kpi-label">Saved</div>
+          <div class="kpi-value"><span class="kpi-unit">₹</span><span id="in-k-saved">0</span></div>
+          <div class="kpi-sub" id="in-k-saved-sub">—</div>
+        </div>
+        <div class="kpi kpi-rate">
+          <div class="kpi-label">Savings rate</div>
+          <div class="kpi-value"><span id="in-k-rate">0</span><span class="kpi-unit">%</span></div>
+          <div class="kpi-bar-wrap"><div class="kpi-bar" id="in-k-rate-bar"></div></div>
+        </div>
+      </div>
+
+      <!-- ── Chart row: donut + daily bar ───────────────────────────────── -->
+      <div class="insights-grid">
+
+        <section class="insights-card">
+          <header class="insights-card-header">
+            <h3>Where the money went</h3>
+            <span class="insights-card-sub" id="in-donut-sub">by category</span>
+          </header>
+          <div class="insights-donut-wrap">
+            <!-- Donut lives here (SVG injected by app.js into #in-donut) -->
+            <div id="in-donut" class="insights-donut"></div>
+            <ul class="insights-legend" id="in-donut-legend"></ul>
+          </div>
+          <div class="insights-empty" id="in-donut-empty" hidden>
+            No expenses this month yet.
+          </div>
+        </section>
+
+        <section class="insights-card">
+          <header class="insights-card-header">
+            <h3>Daily spend</h3>
+            <span class="insights-card-sub" id="in-daily-sub">₹ per day</span>
+          </header>
+          <div id="in-daily" class="insights-daily"></div>
+          <div class="insights-empty" id="in-daily-empty" hidden>
+            No activity this month yet.
+          </div>
+        </section>
+      </div>
+
+      <!-- ── Top merchants row ──────────────────────────────────────────── -->
+      <section class="insights-card">
+        <header class="insights-card-header">
+          <h3>Top merchants</h3>
+          <span class="insights-card-sub">where you spent the most</span>
+        </header>
+        <ol class="insights-merchants" id="in-merchants"></ol>
+        <div class="insights-empty" id="in-merchants-empty" hidden>
+          No merchants tagged this month.
+        </div>
+      </section>
+
+      <!-- ── Collapsed danger zone (details > summary disclosure) ───────── -->
+      <details class="insights-danger-wrap">
+        <summary class="insights-danger-summary">
+          ⚠ <span>Danger zone — reset month / clear chat</span>
+        </summary>
+
+        <section class="profile-card profile-danger">
+          <header class="profile-card-header">
+            <p class="profile-card-sub">Destructive and irreversible. Think twice.</p>
+          </header>
+
+          <div class="danger-row">
+            <div class="danger-text">
+              <h3>Clear chat history</h3>
+              <p>Wipes the entire conversation log for your user. Transactions,
+                 budgets, goals and holdings stay untouched.</p>
+            </div>
+            <button class="btn btn-ghost danger-btn" id="pf-clear-chat">Clear chat</button>
+          </div>
+
+          <div class="danger-row">
+            <div class="danger-text">
+              <h3>Reset a month</h3>
+              <p>Wipes <em>all transactions for one chosen month</em> <strong>and</strong>
+                 your entire chat history. Budgets, goals, holdings and SIPs
+                 are preserved — they span months.</p>
+            </div>
+            <button class="btn btn-danger danger-btn" id="pf-reset-month">Reset month…</button>
+          </div>
+        </section>
+      </details>
+
+    </div>
   </section>
+
+  <!-- ── Reset-month confirm modal (typed "RESET" interlock) ─────────────── -->
+  <div class="modal-overlay" id="pf-reset-modal" hidden>
+    <div class="modal pf-reset-modal">
+      <div class="modal-header">
+        <h3>⚠ Reset a month</h3>
+        <button class="btn btn-ghost" id="pf-reset-close" title="Close (Esc)">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="pf-reset-blurb">
+          Pick the month to wipe. All transactions in that month will be deleted,
+          and your entire chat history will be cleared. This <strong>cannot be undone</strong>.
+        </p>
+
+        <form id="pf-reset-form" class="tx-edit-form" autocomplete="off">
+          <div class="tx-edit-row">
+            <label for="pf-reset-month-input">Month to reset</label>
+            <input id="pf-reset-month-input" type="month" class="tx-input" required />
+          </div>
+
+          <div class="tx-edit-row">
+            <label for="pf-reset-confirm">
+              Type <code>RESET</code> (all caps) to confirm
+            </label>
+            <input id="pf-reset-confirm" type="text" class="tx-input"
+                   placeholder="RESET" autocapitalize="characters"
+                   autocomplete="off" required />
+          </div>
+
+          <div class="tx-edit-actions">
+            <span class="pf-reset-hint" id="pf-reset-hint">Waiting for confirmation…</span>
+            <div class="tx-edit-actions-right">
+              <button type="button" class="btn btn-ghost"  id="pf-reset-cancel">Cancel</button>
+              <button type="submit" class="btn btn-danger" id="pf-reset-submit" disabled>Reset the month</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Keyboard-shortcuts help modal (toggled by '?' key) ===== -->
+  <div class="modal-overlay" id="help-modal" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Keyboard shortcuts</h3>
+        <button class="btn btn-ghost" id="help-close" title="Close (Esc)">✕</button>
+      </div>
+      <div class="modal-body">
+        <table class="shortcut-table">
+          <tr><td><kbd>/</kbd> or <kbd>⌘</kbd><kbd>K</kbd></td><td>Focus the chat input</td></tr>
+          <tr><td><kbd>⌘</kbd><kbd>Enter</kbd></td><td>Send message (from anywhere in textarea)</td></tr>
+          <tr><td><kbd>g</kbd> then <kbd>c</kbd></td><td>Go to Chat tab</td></tr>
+          <tr><td><kbd>g</kbd> then <kbd>t</kbd></td><td>Go to Transactions tab</td></tr>
+          <tr><td><kbd>g</kbd> then <kbd>i</kbd></td><td>Go to Insights tab</td></tr>
+          <tr><td><kbd>?</kbd></td><td>Show this help</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Close dialogs / unfocus input</td></tr>
+        </table>
+        <p class="modal-footnote">
+          On Windows/Linux, use <kbd>Ctrl</kbd> instead of <kbd>⌘</kbd>.
+        </p>
+      </div>
+    </div>
+  </div>
 
   <!-- All JS lives in app.js. Loaded at end of body so DOM is ready. -->
   <script src="/static/app.js"></script>

@@ -17,6 +17,7 @@ Behind that one reply, 3 tools across 2 microservices fired automatically.
 - [What makes this interesting](#-what-makes-this-interesting)
 - [Architecture](#-architecture)
 - [Tool catalog (30 tools across 5 servers)](#-tool-catalog)
+- [Web UI](#-web-ui)
 - [Tech stack](#-tech-stack)
 - [Quick start](#-quick-start)
 - [Testing](#-testing)
@@ -33,6 +34,7 @@ Behind that one reply, 3 tools across 2 microservices fired automatically.
 - **🧠 Cross-service intelligence.** `insights-server` is read-only and aggregates data from expenses + budgets + holdings to compute metrics like financial-health scores — showing how microservices can collaborate via a shared data substrate.
 - **🌐 Reaches outside the system.** `get_live_price` pulls real-time stock prices from Yahoo Finance.
 - **🧹 Honest state management.** No pretend idempotency — duplicates are logged, the AI gently flags them, and the user has a `delete_transaction` tool to clean up explicitly.
+- **🖥 Prod-grade web UI.** Vanilla JS, no build step, no framework. Three pages — chat with Markdown-rendered replies, a full Transactions table with inline edit, and an Insights dashboard with live SVG charts. See [`🖥 Web UI`](#-web-ui) below.
 
 ---
 
@@ -40,7 +42,7 @@ Behind that one reply, 3 tools across 2 microservices fired automatically.
 
 ```
                        ┌────────────────────────┐
-   You (chat client) ─►│   ai-gateway  :8000    │ ─► Groq LLM (openai/gpt-oss-20b)
+   You (chat client) ─►│   ai-gateway  :8000    │ ─► Groq LLM (openai/gpt-oss-120b)
                        │   agentic tool loop    │     [or Ollama, Gemini, ...]
                        └──┬───┬───┬───┬───┬─────┘
                           │   │   │   │   │
@@ -129,11 +131,37 @@ Everything runs locally via Docker Compose — 8 containers total.
 
 ---
 
+## 🖥 Web UI
+
+Served from the gateway at `http://localhost:8000/` — **vanilla JS, no build step, no framework, no chart library**. Hash-based routing, three pages, ~1500 lines of plain JS total.
+
+### Pages
+
+| Route | Highlights |
+|---|---|
+| **`#/chat`** | Agentic chat with the LLM. Replies are rendered as **real Markdown** (bold, bullets, headers, code, links). Live header badge pulses after any data-writing tool call. A "Today" right-rail sidebar shows today's transactions — click a row to prefill a delete command. |
+| **`#/transactions`** | Full transactions table with month picker, category filter, search, inline-edit modal, and single-click delete. Stats strip shows live income / expense / net for the current filter. |
+| **`#/insights`** | Dashboard. 4 KPI tiles (income / expense / saved / savings-rate) + donut of spend by category + daily-spend bar chart + top-8 merchants list — all hand-drawn SVG. Destructive actions (reset month, clear chat) live behind a collapsed `<details>` disclosure. |
+
+### Keyboard shortcuts
+
+- <kbd>/</kbd> or <kbd>⌘</kbd><kbd>K</kbd> — focus chat input
+- <kbd>⌘</kbd><kbd>Enter</kbd> — send from anywhere
+- <kbd>g</kbd> <kbd>c</kbd> / <kbd>g</kbd> <kbd>t</kbd> / <kbd>g</kbd> <kbd>i</kbd> — jump to Chat / Transactions / Insights (GitHub-style)
+- <kbd>?</kbd> — open the shortcuts help modal
+- <kbd>Esc</kbd> — close dialogs / unfocus input
+
+### Why no React / no build step?
+
+This is a learning project, and the UI is small enough that vanilla JS is a legitimate choice. Design tokens live in ~30 CSS variables at the top of `app.css` — every color, radius and spacing choice in the app pulls from them, so restyling is a one-file edit. All chart shapes are inline SVG with `stroke-dasharray` math (donut) or scaled `<rect>` heights (bar chart) — no `d3` / `chart.js` dependency.
+
+---
+
 ## 🏗 Tech stack
 
 - **Backend:** Python 3.12 · FastAPI · SQLAlchemy 2.0 (async) · asyncpg
 - **Database:** PostgreSQL 16 · Redis 7 (cache; health-only today)
-- **LLM:** Groq (default `openai/gpt-oss-20b`) · OpenAI-compatible — supports Ollama / Gemini / any `/v1/chat/completions` endpoint
+- **LLM:** Groq (default `openai/gpt-oss-120b`) · OpenAI-compatible — supports Ollama / Gemini / any `/v1/chat/completions` endpoint
 - **Protocol:** [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) — tool discovery + execution
 - **External:** Yahoo Finance (`yfinance`) for live prices
 - **Infra:** Docker Compose · hot-reload mounted volumes
@@ -162,7 +190,7 @@ Wait ~15 seconds, then verify:
 
 ```bash
 curl -s http://localhost:8000/health | python3 -m json.tool
-# Expect: tools_count: 30, model: "openai/gpt-oss-20b"
+# Expect: tools_count: 30, model: "openai/gpt-oss-120b"
 ```
 
 ### First real request
@@ -187,7 +215,7 @@ In `.env`, swap these three variables:
 # Groq (default — free, fast)
 AI_BASE_URL=https://api.groq.com/openai/v1
 AI_API_KEY=gsk_...
-AI_MODEL=openai/gpt-oss-20b
+AI_MODEL=openai/gpt-oss-120b
 
 # Ollama (fully local, offline, free)
 AI_BASE_URL=http://host.docker.internal:11434/v1
@@ -244,18 +272,30 @@ docker compose exec postgres psql -U fintrack_user -d fintrack
 - ✅ OpenAI-compatible gateway (Groq / Ollama / Gemini swappable)
 - ✅ Delete-transaction tool for clean user-driven corrections
 - ✅ Comprehensive Bruno test collection
+- ✅ **Conversational memory** — Postgres-backed per-user chat history
+- ✅ **Prod-grade web UI** — chat with Markdown rendering, Transactions
+  table with inline edit, Insights dashboard with live SVG charts
+- ✅ **UI backend endpoints** — `/transactions`, `/summary`, inline PATCH,
+  single-txn DELETE, admin reset-month kill-switch (with typed `RESET`
+  interlock)
+- ✅ **Keyboard shortcuts** — <kbd>/</kbd>, <kbd>⌘</kbd><kbd>K</kbd>,
+  <kbd>g</kbd>-prefix nav, <kbd>?</kbd> help modal
 
 **Next up**
-- 🚧 **Conversational memory** — persist chat history per user; replay in subsequent turns; enable follow-ups ("and the uber too") and open-ended questions ("what should I cut?")
-- 🚧 **Telegram bot** / web UI — log expenses from anywhere, see history, swipe-to-delete
-- 🚧 **Alembic migrations** — proper schema versioning
+- 🚧 **Alembic migrations** — schema is still `create_all()` on startup;
+  need proper versioning before multi-user auth lands
 - 🚧 **Scheduled jobs** — monthly summaries, SIP reminders
-- 🚧 **RAG over conversation history** — semantic "ask my past self" (when conversation history is long enough to warrant it)
+- 🚧 **Mobile polish** — Today sidebar currently hides below 720px,
+  should become a bottom-sheet
+- 🚧 **Insights v2** — month-over-month trend line (uses
+  `insights-server` `get_spending_trends`) + budget-vs-actual gauges
 
 **Future**
-- 📦 Deploy to a VPS (Hetzner / Railway / Fly.io)
-- 🔐 Multi-user auth
-- 📊 Dashboard with charts (net worth timeline, category trends)
+- 🤖 **Telegram bot** — log expenses from anywhere via chat
+- 🔐 **Multi-user auth** — `user_id` currently hardcoded in `app.js`
+- 📦 **Deploy to a VPS** (Hetzner / Railway / Fly.io)
+- 🧠 **RAG over conversation history** — semantic "ask my past self"
+  (once history is long enough to warrant it)
 
 ---
 
