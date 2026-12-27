@@ -21,7 +21,7 @@
     <nav class="app-nav">
       <a href="#/chat"         data-route-to="chat">Chat</a>
       <a href="#/transactions" data-route-to="transactions">Transactions</a>
-      <a href="#/profile"      data-route-to="profile">Profile</a>
+      <a href="#/insights"     data-route-to="insights">Insights</a>
     </nav>
 
     <!-- Live month summary. Updated on page load + after every chat response
@@ -215,69 +215,118 @@
     </div>
   </div>
 
-  <!-- Page: Profile — install info + danger zone (reset-month, clear chat).
-       Data: GET /health (readonly info), POST /admin/reset-month (destructive),
-             DELETE /conversations/{user_id} (destructive). -->
-  <section class="page" data-route="profile" id="page-profile" hidden>
-    <div class="profile-wrap">
+  <!-- Page: Insights — month-level visuals + a tucked-away danger zone.
+       Renamed from "Profile" in Session 5 Phase 6. Install info + shortcuts
+       were removed (the shortcuts modal still lives behind '?'). -->
+  <section class="page" data-route="insights" id="page-insights" hidden>
+    <div class="insights-wrap">
 
-      <!-- ── Install info card (read-only) ───────────────────────────────── -->
-      <section class="profile-card">
-        <header class="profile-card-header">
-          <h2>This install</h2>
-          <p class="profile-card-sub">Live info from the gateway. Handy sanity check.</p>
-        </header>
-        <dl class="profile-info">
-          <div><dt>User</dt>          <dd id="pf-user">—</dd></div>
-          <div><dt>Model</dt>         <dd id="pf-model">—</dd></div>
-          <div><dt>Provider</dt>      <dd id="pf-provider">—</dd></div>
-          <div><dt>Tools</dt>         <dd id="pf-tools">—</dd></div>
-          <div><dt>Memory</dt>        <dd id="pf-memory">—</dd></div>
-          <div><dt>Gateway status</dt><dd id="pf-status">—</dd></div>
-        </dl>
-      </section>
-
-      <!-- ── Shortcuts reminder card ─────────────────────────────────────── -->
-      <section class="profile-card">
-        <header class="profile-card-header">
-          <h2>Keyboard shortcuts</h2>
-          <p class="profile-card-sub">Press <kbd>?</kbd> anywhere to pop this up as a modal.</p>
-        </header>
-        <table class="shortcut-table">
-          <tr><td><kbd>/</kbd> or <kbd>⌘</kbd><kbd>K</kbd></td><td>Focus the chat input</td></tr>
-          <tr><td><kbd>⌘</kbd><kbd>Enter</kbd></td><td>Send message from anywhere</td></tr>
-          <tr><td><kbd>g</kbd> then <kbd>c</kbd> / <kbd>t</kbd> / <kbd>p</kbd></td><td>Jump to Chat / Transactions / Profile</td></tr>
-          <tr><td><kbd>Esc</kbd></td><td>Close dialogs / unfocus input</td></tr>
-        </table>
-      </section>
-
-      <!-- ── Danger zone ─────────────────────────────────────────────────── -->
-      <section class="profile-card profile-danger">
-        <header class="profile-card-header">
-          <h2>⚠ Danger zone</h2>
-          <p class="profile-card-sub">Destructive and irreversible. Think twice.</p>
-        </header>
-
-        <div class="danger-row">
-          <div class="danger-text">
-            <h3>Clear chat history</h3>
-            <p>Wipes the entire conversation log for your user. Transactions,
-               budgets, goals and holdings stay untouched. Useful when memory
-               gets too long or you want the LLM to forget context.</p>
-          </div>
-          <button class="btn btn-ghost danger-btn" id="pf-clear-chat">Clear chat</button>
+      <!-- ── Month picker + title ───────────────────────────────────────── -->
+      <div class="insights-header">
+        <div>
+          <h1 class="insights-title">Your month in numbers</h1>
+          <p class="insights-sub" id="in-sub">Pick a month to inspect.</p>
         </div>
+        <input type="month" id="in-month" class="tx-input insights-month" />
+      </div>
 
-        <div class="danger-row">
-          <div class="danger-text">
-            <h3>Reset a month</h3>
-            <p>Wipes <em>all transactions for one chosen month</em> <strong>and</strong>
-               your entire chat history (since memory references that month's spending).
-               Budgets, goals, holdings and SIPs are preserved — they span months.</p>
+      <!-- ── KPI tiles: Income / Expense / Saved / Savings rate ─────────── -->
+      <div class="insights-kpis">
+        <div class="kpi kpi-income">
+          <div class="kpi-label">Income</div>
+          <div class="kpi-value"><span class="kpi-unit">₹</span><span id="in-k-income">0</span></div>
+          <div class="kpi-sub" id="in-k-income-sub">—</div>
+        </div>
+        <div class="kpi kpi-expense">
+          <div class="kpi-label">Expense</div>
+          <div class="kpi-value"><span class="kpi-unit">₹</span><span id="in-k-expense">0</span></div>
+          <div class="kpi-sub" id="in-k-expense-sub">—</div>
+        </div>
+        <div class="kpi kpi-saved">
+          <div class="kpi-label">Saved</div>
+          <div class="kpi-value"><span class="kpi-unit">₹</span><span id="in-k-saved">0</span></div>
+          <div class="kpi-sub" id="in-k-saved-sub">—</div>
+        </div>
+        <div class="kpi kpi-rate">
+          <div class="kpi-label">Savings rate</div>
+          <div class="kpi-value"><span id="in-k-rate">0</span><span class="kpi-unit">%</span></div>
+          <div class="kpi-bar-wrap"><div class="kpi-bar" id="in-k-rate-bar"></div></div>
+        </div>
+      </div>
+
+      <!-- ── Chart row: donut + daily bar ───────────────────────────────── -->
+      <div class="insights-grid">
+
+        <section class="insights-card">
+          <header class="insights-card-header">
+            <h3>Where the money went</h3>
+            <span class="insights-card-sub" id="in-donut-sub">by category</span>
+          </header>
+          <div class="insights-donut-wrap">
+            <!-- Donut lives here (SVG injected by app.js into #in-donut) -->
+            <div id="in-donut" class="insights-donut"></div>
+            <ul class="insights-legend" id="in-donut-legend"></ul>
           </div>
-          <button class="btn btn-danger danger-btn" id="pf-reset-month">Reset month…</button>
+          <div class="insights-empty" id="in-donut-empty" hidden>
+            No expenses this month yet.
+          </div>
+        </section>
+
+        <section class="insights-card">
+          <header class="insights-card-header">
+            <h3>Daily spend</h3>
+            <span class="insights-card-sub" id="in-daily-sub">₹ per day</span>
+          </header>
+          <div id="in-daily" class="insights-daily"></div>
+          <div class="insights-empty" id="in-daily-empty" hidden>
+            No activity this month yet.
+          </div>
+        </section>
+      </div>
+
+      <!-- ── Top merchants row ──────────────────────────────────────────── -->
+      <section class="insights-card">
+        <header class="insights-card-header">
+          <h3>Top merchants</h3>
+          <span class="insights-card-sub">where you spent the most</span>
+        </header>
+        <ol class="insights-merchants" id="in-merchants"></ol>
+        <div class="insights-empty" id="in-merchants-empty" hidden>
+          No merchants tagged this month.
         </div>
       </section>
+
+      <!-- ── Collapsed danger zone (details > summary disclosure) ───────── -->
+      <details class="insights-danger-wrap">
+        <summary class="insights-danger-summary">
+          ⚠ <span>Danger zone — reset month / clear chat</span>
+        </summary>
+
+        <section class="profile-card profile-danger">
+          <header class="profile-card-header">
+            <p class="profile-card-sub">Destructive and irreversible. Think twice.</p>
+          </header>
+
+          <div class="danger-row">
+            <div class="danger-text">
+              <h3>Clear chat history</h3>
+              <p>Wipes the entire conversation log for your user. Transactions,
+                 budgets, goals and holdings stay untouched.</p>
+            </div>
+            <button class="btn btn-ghost danger-btn" id="pf-clear-chat">Clear chat</button>
+          </div>
+
+          <div class="danger-row">
+            <div class="danger-text">
+              <h3>Reset a month</h3>
+              <p>Wipes <em>all transactions for one chosen month</em> <strong>and</strong>
+                 your entire chat history. Budgets, goals, holdings and SIPs
+                 are preserved — they span months.</p>
+            </div>
+            <button class="btn btn-danger danger-btn" id="pf-reset-month">Reset month…</button>
+          </div>
+        </section>
+      </details>
 
     </div>
   </section>
@@ -335,7 +384,7 @@
           <tr><td><kbd>⌘</kbd><kbd>Enter</kbd></td><td>Send message (from anywhere in textarea)</td></tr>
           <tr><td><kbd>g</kbd> then <kbd>c</kbd></td><td>Go to Chat tab</td></tr>
           <tr><td><kbd>g</kbd> then <kbd>t</kbd></td><td>Go to Transactions tab</td></tr>
-          <tr><td><kbd>g</kbd> then <kbd>p</kbd></td><td>Go to Profile tab</td></tr>
+          <tr><td><kbd>g</kbd> then <kbd>i</kbd></td><td>Go to Insights tab</td></tr>
           <tr><td><kbd>?</kbd></td><td>Show this help</td></tr>
           <tr><td><kbd>Esc</kbd></td><td>Close dialogs / unfocus input</td></tr>
         </table>

@@ -101,10 +101,10 @@ More recipes (psql, clean-slate SQL, git flow) are in `Imp commands.md`.
   |-------|--------------------------------------------------------------------|--------|
   | 1–2   | Prod-grade UI foundation (design tokens, router, toasts, loading)  | ✅ merged (PR #7) |
   | 2b    | REST endpoints for UI (`/transactions`, `/summary`, kill-switch)   | ✅ merged (PR #8) |
-  | 3     | Live month-badge, Today sidebar, keyboard shortcuts                | ✅ committed on `feat/ui-chat-redesign` |
-  | 4     | Transactions page (table + filter + inline edit + delete)          | ✅ committed on `feat/ui-chat-redesign` |
-  | **5** | **Profile page: install info + danger zone (reset-month + clear chat)** | 🚧 **in progress** — this session |
-  | 6     | Charts (net-worth timeline, category trends) + mobile polish       | ⏳ next |
+  | 3     | Live month-badge, Today sidebar, keyboard shortcuts                | ✅ committed |
+  | 4     | Transactions page (table + filter + inline edit + delete)          | ✅ committed |
+  | 5     | Profile page (install info + danger zone)                          | ✅ shipped, then rewritten in Phase 6 |
+  | **6** | **Markdown chat + Insights page (4 charts) replacing Profile**     | 🚧 **this session** |
   | 7     | Push branch, open PR, merge to main                                | ⏳ when the whole redesign is done |
 
 ### What exists but is NOT wired to a UI yet (so you can plan phases)
@@ -165,16 +165,33 @@ Backend endpoints that are ready and waiting:
       200 with counts on correct payload. Static assets serve. JS passes
       `node --check`.
 
-### Phase 6 — Charts + mobile polish (next session)
+### Phase 6 — Markdown chat + Insights page (this session)
 
-- [ ] Charts page: net-worth timeline, category-trends sparkline, uses
-      `insights-server` tools or a new `/charts/*` endpoint.
-- [ ] Mobile layout: today sidebar currently hidden `<720px`, needs a
-      bottom-sheet pattern.
-- [ ] Decide between adding a 4th nav tab (`#/charts`) or embedding
-      sparklines on the Transactions page stats strip.
+- [x] Chat bubbles now render Markdown (bold, italic, code, lists,
+      headers, links) — tiny safe parser in `chat.renderMarkdown()`.
+      User messages stay plain-escaped; only AI bubbles are rendered.
+- [x] Rename route `#/profile` → `#/insights` (old hash still works via
+      an alias). Shortcut `g i` now jumps to Insights; `g p` is kept as
+      a soft alias so nothing breaks.
+- [x] New Insights page replaces the Profile page:
+      - Page header: month picker (defaults to current month)
+      - 4 KPI tiles: Income · Expense · Saved (red-when-negative) ·
+        Savings rate (with progress bar)
+      - **Donut chart** (SVG) — spend by category + legend with %
+      - **Daily spend bar chart** (SVG) — one bar per day of the month,
+        peak + total shown in the sub-caption
+      - **Top merchants** — horizontal bar list, top 8 by spend
+      - Danger zone (reset-month + clear chat) moved into a closed
+        `<details>` at the bottom so the charts own the page
+- [x] Removed the "This install" and "Keyboard shortcuts" cards from
+      the old Profile page. The shortcuts modal is still accessible via
+      `?` from anywhere.
+- [x] Charts are **hand-drawn SVG** — zero external libs, keeps the
+      "no build step, no framework" rule.
+- [x] Mobile breakpoints: KPIs → 2-up @ 920px → 1-up @ 480px; chart
+      row stacks vertically.
 
-### Phase 7 — Ship it
+### Phase 7 — Ship it (next session)
 
 - [ ] `git push -u origin feat/ui-chat-redesign`, open a PR with a
       short demo video / screenshot grid, merge to `main`.
@@ -182,9 +199,14 @@ Backend endpoints that are ready and waiting:
 
 ### Backlog (further out)
 
+- [ ] Insights v2: month-over-month trend line (uses `insights-server`
+      `get_spending_trends` tool), budget-vs-actual gauges.
+- [ ] Mobile layout for the Today sidebar — it currently just hides
+      under 720px. Should become a bottom-sheet.
 - [ ] RAG over `conversations` once history gets long enough.
 - [ ] Alembic migrations (schema is still `create_all()` on startup).
 - [ ] Multi-user auth — `USER_ID = "abhishek"` is hardcoded in `app.js`.
+
 
 
 ---
@@ -266,6 +288,7 @@ Do this in order:
 
 ---
 
-*Last updated: Phase 5 — Profile page (install info + danger zone) shipped.
-Next up is Phase 6 (charts + mobile polish). Keep this short, truthful, and
-maintained. If it drifts, future-you is the one who pays.*
+*Last updated: Phase 6 — chat now renders markdown, Profile tab replaced by
+Insights (4 charts + collapsed danger zone). Next up is Phase 7 (push +
+PR + readme). Keep this short, truthful, and maintained. If it drifts,
+future-you is the one who pays.*

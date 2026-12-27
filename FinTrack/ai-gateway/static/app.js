@@ -104,11 +104,13 @@ function loading(btnEl) {
    The matching nav <a> gets .is-active, so the underline moves automatically. */
 
 const ROUTES = {
-  "":             "chat",   // default
-  "#/":           "chat",
-  "#/chat":       "chat",
-  "#/transactions": "transactions",
-  "#/profile":    "profile",
+  "":                "chat",   // default
+  "#/":              "chat",
+  "#/chat":          "chat",
+  "#/transactions":  "transactions",
+  "#/insights":      "insights",
+  // Back-compat: bookmarks / muscle memory to the old route still work.
+  "#/profile":       "insights",
 };
 
 function renderRoute() {
@@ -143,6 +145,87 @@ const chat = (function () {
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
+  /* ─── Lightweight Markdown renderer (safe, no deps) ───────────────────
+     The LLM returns markdown-ish replies like "you've used **72%** of your
+     ₹5000 food budget. - try to..." — we need to render this properly
+     instead of showing literal asterisks. Steps:
+       1. Escape HTML first → anything the model emits is XSS-safe.
+       2. Convert fenced code ```...``` first (preserves content as-is).
+       3. Convert inline markdown (bold / italic / code / links).
+       4. Convert block-level markdown (headers, lists, paragraphs).
+     Intentionally minimal — just the subset LLMs actually produce. */
+  function renderMarkdown(src) {
+    if (!src) return "";
+
+    // --- 1. Escape all HTML first ---
+    let s = escapeHtml(src);
+
+    // --- 2. Fenced code blocks (```...```) — pull them out with placeholders
+    //        so inline rules don't mangle their contents. ---
+    const codeBlocks = [];
+    s = s.replace(/```([\s\S]*?)```/g, (_, body) => {
+      const idx = codeBlocks.length;
+      codeBlocks.push(`<pre class="md-code"><code>${body.trim()}</code></pre>`);
+      return `\u0000CODE${idx}\u0000`;
+    });
+
+    // --- 3. Block-level: split into paragraphs on blank lines. Within each,
+    //        detect lists / headers / plain paragraphs. ---
+    const blocks = s.split(/\n{2,}/).map((block) => {
+      const lines = block.split("\n");
+
+      // Headers (### foo, ## foo, # foo) — only if the whole block is one line
+      if (lines.length === 1) {
+        const h = lines[0].match(/^(#{1,4})\s+(.+)$/);
+        if (h) {
+          const lvl = Math.min(h[1].length + 1, 6);  // # → h2, ## → h3, ...
+          return `<h${lvl} class="md-h">${renderInline(h[2])}</h${lvl}>`;
+        }
+      }
+
+      // Unordered list: every line starts with "- " or "* "
+      if (lines.every((l) => /^\s*[-*]\s+/.test(l))) {
+        const items = lines.map(
+          (l) => `<li>${renderInline(l.replace(/^\s*[-*]\s+/, ""))}</li>`
+        ).join("");
+        return `<ul class="md-ul">${items}</ul>`;
+      }
+
+      // Ordered list: every line starts with "N. "
+      if (lines.every((l) => /^\s*\d+\.\s+/.test(l))) {
+        const items = lines.map(
+          (l) => `<li>${renderInline(l.replace(/^\s*\d+\.\s+/, ""))}</li>`
+        ).join("");
+        return `<ol class="md-ol">${items}</ol>`;
+      }
+
+      // Plain paragraph — preserve single \n as <br> inside.
+      return `<p class="md-p">${lines.map(renderInline).join("<br>")}</p>`;
+    });
+
+    let out = blocks.join("");
+
+    // --- 4. Restore fenced code blocks ---
+    out = out.replace(/\u0000CODE(\d+)\u0000/g, (_, i) => codeBlocks[Number(i)]);
+
+    return out;
+  }
+
+  // Inline markdown rules (bold, italic, inline-code, links). Order matters:
+  // bold ** before italic * so "**x**" doesn't become "<em>*x*</em>".
+  function renderInline(line) {
+    return line
+      // inline code first (so its contents aren't bolded/italicised)
+      .replace(/`([^`]+?)`/g, '<code class="md-ic">$1</code>')
+      // bold **x**  (not `**` alone)
+      .replace(/\*\*([^*\n]+?)\*\*/g, "<strong>$1</strong>")
+      // italic *x*  — require non-space right after * to avoid matching "a * b"
+      .replace(/(^|[^*])\*(?!\s)([^*\n]+?)\*(?!\*)/g, "$1<em>$2</em>")
+      // markdown link [text](url) — url already HTML-escaped by step 1
+      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,
+        '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  }
+
   function hideEmpty() { const e = $empty(); if (e) e.hidden = true; }
 
   function addMessage(role, text, toolsUsed) {
@@ -152,7 +235,14 @@ const chat = (function () {
 
     const bubble = document.createElement("div");
     bubble.className = "bubble";
-    bubble.innerHTML = escapeHtml(text).replace(/\n/g, "<br>");
+
+    // User messages = plain text (never render their asterisks as markdown —
+    // they typed literally what they typed). AI/error = markdown-rendered.
+    if (role === "user") {
+      bubble.innerHTML = escapeHtml(text).replace(/\n/g, "<br>");
+    } else {
+      bubble.innerHTML = renderMarkdown(text);
+    }
 
     if (toolsUsed && toolsUsed.length) {
       const tags = document.createElement("div");
@@ -588,7 +678,9 @@ const shortcuts = (function () {
       const k = e.key.toLowerCase();
       if (k === "c") { navigate("chat"); e.preventDefault(); return; }
       if (k === "t") { navigate("transactions"); e.preventDefault(); return; }
-      if (k === "p") { navigate("profile"); e.preventDefault(); return; }
+      if (k === "i") { navigate("insights"); e.preventDefault(); return; }
+      // Legacy alias: 'g p' still jumps to Insights (used to be Profile).
+      if (k === "p") { navigate("insights"); e.preventDefault(); return; }
     }
   }
 
@@ -910,37 +1002,251 @@ const transactions = (function () {
 })();
 
 
-/* ─── 6f. PROFILE PAGE (install info + danger zone) ──────────────────────── */
-/* Lives at #/profile. Two responsibilities:
-     1. Populate the "This install" card from GET /health (read-only).
-     2. Wire the two destructive actions in the Danger Zone:
-          - Clear chat history  → DELETE /conversations/{user_id}
-          - Reset a month       → POST /admin/reset-month with typed "RESET"
-   Both actions, on success, call summary.refresh() + today.refresh() +
-   transactions.reload() so no stale data lingers on other tabs. */
+/* ─── 6f. INSIGHTS PAGE (charts + tucked-away danger zone) ────────────────── */
+/* Lives at #/insights (was #/profile). Responsibilities:
+     1. Render month-level visuals from existing endpoints:
+          - GET /summary/{user_id}?month=YYYY-MM     (KPIs + donut by category)
+          - GET /transactions/{user_id}?month=…      (daily bars + top merchants)
+     2. Keep the "Danger zone" (clear chat, reset month) behind a <details>,
+        wired the same way as before (POST /admin/reset-month + interlock).
+   Charts are hand-drawn SVG so there's no chart-lib dependency, matching
+   the project's no-build-step rule. */
 
-const profile = (function () {
+const insights = (function () {
   function $(id) { return document.getElementById(id); }
 
-  let isLoaded = false;   // lazy health fetch flag
+  let isLoaded     = false;   // first-visit lazy-load flag
+  let currentMonth = "";      // "YYYY-MM"
 
-  async function refreshInfo() {
-    $("pf-user").textContent = USER_ID;
-    try {
-      const h = await api.get("/health");
-      $("pf-model").textContent    = h.model    || "—";
-      $("pf-provider").textContent = h.provider || "—";
-      $("pf-tools").textContent    = `${h.tools_count ?? "?"} discovered`;
-      $("pf-memory").textContent   = h.memory   || "—";
-      $("pf-status").textContent   = h.status   || "ok";
-      $("pf-status").dataset.ok    = (h.status === "ok") ? "1" : "0";
-    } catch (err) {
-      $("pf-status").textContent = "offline";
-      $("pf-status").dataset.ok  = "0";
-    }
+  /* ----- tiny helpers (shared style with other modules) -------------- */
+  function fmtMoney(n) {
+    try { return new Intl.NumberFormat("en-IN").format(Math.round(n)); }
+    catch { return String(Math.round(n)); }
+  }
+  function currentMonthStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  }
+  function monthLabel(ym) {
+    const names = ["Jan","Feb","Mar","Apr","May","Jun",
+                   "Jul","Aug","Sep","Oct","Nov","Dec"];
+    const [y, m] = ym.split("-");
+    return `${names[parseInt(m, 10) - 1]} ${y}`;
+  }
+  // Stable palette for categories (loops if we ever exceed 8).
+  const PALETTE = [
+    "#7c9cff", "#4ad6b4", "#f5b84a", "#ef4444",
+    "#a78bfa", "#38bdf8", "#f472b6", "#84cc16",
+  ];
+  function colorFor(idx) { return PALETTE[idx % PALETTE.length]; }
+  function escapeHtml(s) {
+    return String(s ?? "")
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
-  /* ----- Clear chat history (reuses existing endpoint) --------------- */
+  /* ----- data fetch + orchestrator ----------------------------------- */
+  async function refreshAll() {
+    const month = currentMonth || currentMonthStr();
+    $("in-sub").textContent = `Showing ${monthLabel(month)}.`;
+    // Fetch both endpoints in parallel — no dependency between them.
+    const [summary, txnsResp] = await Promise.all([
+      api.get(`/summary/${USER_ID}?month=${month}`).catch(() => null),
+      api.get(`/transactions/${USER_ID}?month=${month}&limit=500`).catch(() => null),
+    ]);
+    renderKpis(summary);
+    renderDonut(summary);
+    renderDaily(txnsResp, month);
+    renderMerchants(txnsResp);
+  }
+
+  /* ----- KPI tiles ---------------------------------------------------- */
+  function renderKpis(s) {
+    if (!s) return;
+    $("in-k-income").textContent  = fmtMoney(s.income);
+    $("in-k-expense").textContent = fmtMoney(s.expense);
+
+    const saved = s.saved || 0;
+    const savedEl = $("in-k-saved");
+    savedEl.textContent = (saved < 0 ? "-" : "") + fmtMoney(Math.abs(saved));
+    savedEl.parentElement.parentElement.dataset.sign =
+      saved < 0 ? "negative" : "positive";
+
+    const rate = s.savings_rate || 0;
+    $("in-k-rate").textContent = Math.round(rate);
+    const bar = $("in-k-rate-bar");
+    bar.style.width = `${Math.max(0, Math.min(100, rate))}%`;
+    bar.dataset.sign = rate < 0 ? "negative" : "positive";
+
+    $("in-k-income-sub").textContent  = s.income  > 0 ? "money in"  : "no income logged";
+    $("in-k-expense-sub").textContent = s.expense > 0 ? "money out" : "no expenses yet";
+    $("in-k-saved-sub").textContent   =
+      saved > 0 ? "set aside this month" :
+      saved < 0 ? "spent more than earned" : "break-even";
+  }
+
+  /* ----- Donut chart (SVG) ------------------------------------------- */
+  function renderDonut(s) {
+    const host   = $("in-donut");
+    const legend = $("in-donut-legend");
+    const empty  = $("in-donut-empty");
+    host.innerHTML = "";
+    legend.innerHTML = "";
+
+    const entries = s && s.by_category
+      ? Object.entries(s.by_category).sort((a, b) => b[1] - a[1])
+      : [];
+    const total = entries.reduce((a, [, v]) => a + v, 0);
+
+    if (entries.length === 0 || total <= 0) {
+      host.hidden = true; legend.hidden = true; empty.hidden = false;
+      return;
+    }
+    host.hidden = false; legend.hidden = false; empty.hidden = true;
+
+    // Donut geometry: stroked circle, dashoffset trick per slice.
+    const SIZE = 180, R = 70, C = 2 * Math.PI * R;
+    let offset = 0;
+    const slices = entries.map(([cat, amt], i) => {
+      const frac = amt / total;
+      const len  = frac * C;
+      const slice = `<circle cx="${SIZE/2}" cy="${SIZE/2}" r="${R}"
+                             fill="none" stroke="${colorFor(i)}"
+                             stroke-width="26"
+                             stroke-dasharray="${len} ${C - len}"
+                             stroke-dashoffset="${-offset}"
+                             transform="rotate(-90 ${SIZE/2} ${SIZE/2})" />`;
+      offset += len;
+      return slice;
+    }).join("");
+
+    host.innerHTML = `
+      <svg viewBox="0 0 ${SIZE} ${SIZE}" class="donut-svg" aria-label="Spending by category">
+        <circle cx="${SIZE/2}" cy="${SIZE/2}" r="${R}" fill="none"
+                stroke="var(--surface-2)" stroke-width="26" />
+        ${slices}
+        <text x="${SIZE/2}" y="${SIZE/2 - 4}" text-anchor="middle"
+              class="donut-total-label">total</text>
+        <text x="${SIZE/2}" y="${SIZE/2 + 20}" text-anchor="middle"
+              class="donut-total-value">₹${fmtMoney(total)}</text>
+      </svg>
+    `;
+
+    legend.innerHTML = entries.map(([cat, amt], i) => {
+      const pct = (amt / total * 100).toFixed(1);
+      return `
+        <li>
+          <span class="legend-swatch" style="background:${colorFor(i)}"></span>
+          <span class="legend-cat">${escapeHtml(cat)}</span>
+          <span class="legend-amt">₹${fmtMoney(amt)}</span>
+          <span class="legend-pct">${pct}%</span>
+        </li>`;
+    }).join("");
+  }
+
+  /* ----- Daily spend bar chart (SVG) --------------------------------- */
+  function renderDaily(resp, month) {
+    const host  = $("in-daily");
+    const empty = $("in-daily-empty");
+    host.innerHTML = "";
+
+    const rows = (resp && resp.transactions) || [];
+    const expenses = rows.filter((r) => r.type === "expense");
+    if (expenses.length === 0) {
+      host.hidden = true; empty.hidden = false; return;
+    }
+    host.hidden = false; empty.hidden = true;
+
+    // Build a dense day-by-day array for the whole month (0 for days with no spend)
+    const [y, m] = month.split("-").map(Number);
+    const daysInMonth = new Date(y, m, 0).getDate();
+    const byDay = new Array(daysInMonth).fill(0);
+    expenses.forEach((r) => {
+      if (!r.transaction_at) return;
+      const d = new Date(r.transaction_at).getDate();
+      if (d >= 1 && d <= daysInMonth) byDay[d - 1] += Number(r.amount) || 0;
+    });
+    const maxVal = Math.max(...byDay, 1);
+
+    // SVG bar chart — fixed 600×160 viewbox, scales via CSS.
+    const W = 600, H = 160, PAD_L = 36, PAD_R = 8, PAD_T = 12, PAD_B = 22;
+    const innerW = W - PAD_L - PAD_R;
+    const innerH = H - PAD_T - PAD_B;
+    const slot = innerW / daysInMonth;
+    const barW = Math.max(3, slot - 2);
+
+    const bars = byDay.map((v, i) => {
+      const h  = (v / maxVal) * innerH;
+      const x  = PAD_L + i * slot + (slot - barW) / 2;
+      const yy = PAD_T + (innerH - h);
+      const title = v > 0
+        ? `Day ${i + 1}: ₹${fmtMoney(v)}`
+        : `Day ${i + 1}: no spend`;
+      return `<rect class="daily-bar ${v > 0 ? "has" : "none"}"
+                    x="${x}" y="${yy}" width="${barW}" height="${h}" rx="2">
+                <title>${title}</title>
+              </rect>`;
+    }).join("");
+
+    const midDay  = Math.round(daysInMonth / 2);
+    const xTicks = [1, midDay, daysInMonth].map((d) => {
+      const x = PAD_L + (d - 0.5) * slot;
+      return `<text x="${x}" y="${H - 6}" text-anchor="middle" class="daily-axis">${d}</text>`;
+    }).join("");
+    const yMaxLabel = `<text x="${PAD_L - 6}" y="${PAD_T + 10}" text-anchor="end"
+                            class="daily-axis">₹${fmtMoney(maxVal)}</text>`;
+
+    host.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" class="daily-svg"
+           preserveAspectRatio="none" aria-label="Daily spending">
+        <line x1="${PAD_L}" y1="${PAD_T + innerH}" x2="${W - PAD_R}" y2="${PAD_T + innerH}"
+              class="daily-base" />
+        ${bars}
+        ${yMaxLabel}
+        ${xTicks}
+      </svg>
+    `;
+    const total = byDay.reduce((a, b) => a + b, 0);
+    $("in-daily-sub").textContent = `peak ₹${fmtMoney(maxVal)} · total ₹${fmtMoney(total)}`;
+  }
+
+  /* ----- Top merchants (horizontal bar list) ------------------------- */
+  function renderMerchants(resp) {
+    const host  = $("in-merchants");
+    const empty = $("in-merchants-empty");
+    host.innerHTML = "";
+
+    const rows = (resp && resp.transactions) || [];
+    const byMerchant = new Map();
+    rows.filter((r) => r.type === "expense" && r.merchant)
+        .forEach((r) => {
+          const k = r.merchant;
+          byMerchant.set(k, (byMerchant.get(k) || 0) + (Number(r.amount) || 0));
+        });
+
+    const list = [...byMerchant.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+    if (list.length === 0) {
+      host.hidden = true; empty.hidden = false; return;
+    }
+    host.hidden = false; empty.hidden = true;
+
+    const max = list[0][1];
+    host.innerHTML = list.map(([name, amt], i) => {
+      const w = (amt / max * 100).toFixed(1);
+      return `
+        <li class="merchant-row">
+          <span class="merchant-rank">${i + 1}</span>
+          <span class="merchant-name">${escapeHtml(name)}</span>
+          <span class="merchant-bar-wrap">
+            <span class="merchant-bar" style="width:${w}%; background:${colorFor(i)}"></span>
+          </span>
+          <span class="merchant-amt">₹${fmtMoney(amt)}</span>
+        </li>`;
+    }).join("");
+  }
+
+  /* ----- Danger-zone handlers (kept from the old profile module) ------ */
+
   async function clearChat() {
     if (!confirm(
       "Clear your entire conversation history?\n\n" +
@@ -1025,6 +1331,7 @@ const profile = (function () {
       if (typeof transactions !== "undefined" && transactions.reload) {
         transactions.reload();
       }
+      refreshAll();   // Re-render our own charts (month is now empty)
       // Also clear chat DOM — memory is gone, visible log should match.
       const chatEl = document.getElementById("chat-main");
       if (chatEl) {
@@ -1041,6 +1348,15 @@ const profile = (function () {
 
   /* ----- Wiring ------------------------------------------------------- */
   function bind() {
+    // Month picker — switches which month the charts render
+    $("in-month").value = currentMonthStr();
+    currentMonth = $("in-month").value;
+    $("in-month").addEventListener("change", (e) => {
+      currentMonth = e.target.value || currentMonthStr();
+      refreshAll();
+    });
+
+    // Danger-zone bindings (unchanged from the old profile module)
     $("pf-clear-chat").addEventListener("click",  clearChat);
     $("pf-reset-month").addEventListener("click", openResetModal);
     $("pf-reset-close").addEventListener("click",  closeResetModal);
@@ -1054,13 +1370,15 @@ const profile = (function () {
   }
 
   function onRouteChanged(e) {
-    if (e.detail && e.detail.route === "profile" && !isLoaded) {
+    if (e.detail && e.detail.route === "insights" && !isLoaded) {
       isLoaded = true;
-      refreshInfo();
+      refreshAll();
     }
   }
 
-  return { bind, onRouteChanged, refreshInfo };
+  // Expose refreshAll so other modules can trigger a re-render after
+  // destructive actions (reset-month already does this via the handler).
+  return { bind, onRouteChanged, refresh: refreshAll };
 })();
 
 
@@ -1070,9 +1388,9 @@ async function boot() {
   renderRoute();
   chat.bindEvents();
   transactions.bind();
-  profile.bind();
+  insights.bind();
   window.addEventListener("route:changed", transactions.onRouteChanged);
-  window.addEventListener("route:changed", profile.onRouteChanged);
+  window.addEventListener("route:changed", insights.onRouteChanged);
 
   // Health check — shows tools_count + model in header status
   try {
@@ -1092,10 +1410,11 @@ async function boot() {
 
   // Deep-link support: if the user landed directly on a non-default route,
   // trigger that module's lazy-load since the router fired before we bound.
-  if (window.location.hash === "#/transactions") {
+  const hash = window.location.hash;
+  if (hash === "#/transactions") {
     transactions.onRouteChanged({ detail: { route: "transactions" } });
-  } else if (window.location.hash === "#/profile") {
-    profile.onRouteChanged({ detail: { route: "profile" } });
+  } else if (hash === "#/insights" || hash === "#/profile") {
+    insights.onRouteChanged({ detail: { route: "insights" } });
   }
 }
 
