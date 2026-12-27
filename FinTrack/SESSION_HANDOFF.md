@@ -104,8 +104,9 @@ More recipes (psql, clean-slate SQL, git flow) are in `Imp commands.md`.
   | 3     | Live month-badge, Today sidebar, keyboard shortcuts                | ✅ committed |
   | 4     | Transactions page (table + filter + inline edit + delete)          | ✅ committed |
   | 5     | Profile page (install info + danger zone)                          | ✅ shipped, then rewritten in Phase 6 |
-  | **6** | **Markdown chat + Insights page (4 charts) replacing Profile**     | 🚧 **this session** |
-  | 7     | Push branch, open PR, merge to main                                | ⏳ when the whole redesign is done |
+  | 6     | Markdown chat + Insights page (4 charts) replacing Profile         | ✅ committed |
+  | **7** | **Push + readme refresh + PR description**                         | 🚧 **this session** |
+  | 8     | Open & merge PR, then Alembic migrations / mobile polish / Insights v2 | ⏳ next |
 
 ### What exists but is NOT wired to a UI yet (so you can plan phases)
 
@@ -191,11 +192,33 @@ Backend endpoints that are ready and waiting:
 - [x] Mobile breakpoints: KPIs → 2-up @ 920px → 1-up @ 480px; chart
       row stacks vertically.
 
-### Phase 7 — Ship it (next session)
+### Phase 7 — Ship it (this session)
 
-- [ ] `git push -u origin feat/ui-chat-redesign`, open a PR with a
-      short demo video / screenshot grid, merge to `main`.
-- [ ] Update `Readme.md` with the new UI section + screenshot.
+- [x] `git push` the 3 Session-5 commits to `origin/feat/ui-chat-redesign`
+- [x] Refresh `Readme.md`:
+      - new "🖥 Web UI" section (pages, shortcuts, "why no React")
+      - roadmap: move web UI / memory / UI endpoints / shortcuts to
+        Completed; refresh Next-up + Future
+      - fix stale `openai/gpt-oss-20b` → `openai/gpt-oss-120b` in
+        three spots (ASCII arch, health-check expected output, env
+        example)
+- [x] Write `.github/PR_BODY_session_5.md` — a paste-ready PR
+      description that walks the reviewer through all 4 commits
+      with a click-through test script
+
+### Phase 8 — Post-merge (next session)
+
+- [ ] **Open the PR on GitHub.** Branch is already pushed; the
+      "Compare & pull request" banner should be waiting for you.
+      Paste the contents of `.github/PR_BODY_session_5.md` as the
+      description. Add screenshots of Chat (showing markdown), the
+      Transactions page, and Insights (with the donut + bars).
+- [ ] **After merge:** `git checkout main && git pull`, delete the
+      feature branch locally and on origin, `git fetch --prune`.
+- [ ] Pick one of these (all in §Backlog):
+      - **Alembic migrations** — unblocks safe schema changes
+      - **Mobile polish** — Today sidebar as bottom-sheet
+      - **Insights v2** — month-over-month trend line + budget-vs-actual
 
 ### Backlog (further out)
 
@@ -288,7 +311,7 @@ Do this in order:
 
 ---
 
-*Last updated: Phase 6 — chat now renders markdown, Profile tab replaced by
-Insights (4 charts + collapsed danger zone). Next up is Phase 7 (push +
-PR + readme). Keep this short, truthful, and maintained. If it drifts,
-future-you is the one who pays.*
+*Last updated: Phase 7 — Session 5 branch pushed, readme refreshed, PR
+description drafted. The actual PR open + merge is a GitHub-side action
+for you to do; the content is all ready. If it drifts, future-you is
+the one who pays.*
