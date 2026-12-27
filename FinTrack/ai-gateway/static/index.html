@@ -215,15 +215,112 @@
     </div>
   </div>
 
-  <!-- Page: Profile (placeholder — to be built in Phase 5) -->
+  <!-- Page: Profile — install info + danger zone (reset-month, clear chat).
+       Data: GET /health (readonly info), POST /admin/reset-month (destructive),
+             DELETE /conversations/{user_id} (destructive). -->
   <section class="page" data-route="profile" id="page-profile" hidden>
-    <main class="chat-main">
-      <div class="empty-state">
-        <h2>Profile</h2>
-        <p>Kill-switch and settings coming in Phase 5.</p>
-      </div>
-    </main>
+    <div class="profile-wrap">
+
+      <!-- ── Install info card (read-only) ───────────────────────────────── -->
+      <section class="profile-card">
+        <header class="profile-card-header">
+          <h2>This install</h2>
+          <p class="profile-card-sub">Live info from the gateway. Handy sanity check.</p>
+        </header>
+        <dl class="profile-info">
+          <div><dt>User</dt>          <dd id="pf-user">—</dd></div>
+          <div><dt>Model</dt>         <dd id="pf-model">—</dd></div>
+          <div><dt>Provider</dt>      <dd id="pf-provider">—</dd></div>
+          <div><dt>Tools</dt>         <dd id="pf-tools">—</dd></div>
+          <div><dt>Memory</dt>        <dd id="pf-memory">—</dd></div>
+          <div><dt>Gateway status</dt><dd id="pf-status">—</dd></div>
+        </dl>
+      </section>
+
+      <!-- ── Shortcuts reminder card ─────────────────────────────────────── -->
+      <section class="profile-card">
+        <header class="profile-card-header">
+          <h2>Keyboard shortcuts</h2>
+          <p class="profile-card-sub">Press <kbd>?</kbd> anywhere to pop this up as a modal.</p>
+        </header>
+        <table class="shortcut-table">
+          <tr><td><kbd>/</kbd> or <kbd>⌘</kbd><kbd>K</kbd></td><td>Focus the chat input</td></tr>
+          <tr><td><kbd>⌘</kbd><kbd>Enter</kbd></td><td>Send message from anywhere</td></tr>
+          <tr><td><kbd>g</kbd> then <kbd>c</kbd> / <kbd>t</kbd> / <kbd>p</kbd></td><td>Jump to Chat / Transactions / Profile</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Close dialogs / unfocus input</td></tr>
+        </table>
+      </section>
+
+      <!-- ── Danger zone ─────────────────────────────────────────────────── -->
+      <section class="profile-card profile-danger">
+        <header class="profile-card-header">
+          <h2>⚠ Danger zone</h2>
+          <p class="profile-card-sub">Destructive and irreversible. Think twice.</p>
+        </header>
+
+        <div class="danger-row">
+          <div class="danger-text">
+            <h3>Clear chat history</h3>
+            <p>Wipes the entire conversation log for your user. Transactions,
+               budgets, goals and holdings stay untouched. Useful when memory
+               gets too long or you want the LLM to forget context.</p>
+          </div>
+          <button class="btn btn-ghost danger-btn" id="pf-clear-chat">Clear chat</button>
+        </div>
+
+        <div class="danger-row">
+          <div class="danger-text">
+            <h3>Reset a month</h3>
+            <p>Wipes <em>all transactions for one chosen month</em> <strong>and</strong>
+               your entire chat history (since memory references that month's spending).
+               Budgets, goals, holdings and SIPs are preserved — they span months.</p>
+          </div>
+          <button class="btn btn-danger danger-btn" id="pf-reset-month">Reset month…</button>
+        </div>
+      </section>
+
+    </div>
   </section>
+
+  <!-- ── Reset-month confirm modal (typed "RESET" interlock) ─────────────── -->
+  <div class="modal-overlay" id="pf-reset-modal" hidden>
+    <div class="modal pf-reset-modal">
+      <div class="modal-header">
+        <h3>⚠ Reset a month</h3>
+        <button class="btn btn-ghost" id="pf-reset-close" title="Close (Esc)">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="pf-reset-blurb">
+          Pick the month to wipe. All transactions in that month will be deleted,
+          and your entire chat history will be cleared. This <strong>cannot be undone</strong>.
+        </p>
+
+        <form id="pf-reset-form" class="tx-edit-form" autocomplete="off">
+          <div class="tx-edit-row">
+            <label for="pf-reset-month-input">Month to reset</label>
+            <input id="pf-reset-month-input" type="month" class="tx-input" required />
+          </div>
+
+          <div class="tx-edit-row">
+            <label for="pf-reset-confirm">
+              Type <code>RESET</code> (all caps) to confirm
+            </label>
+            <input id="pf-reset-confirm" type="text" class="tx-input"
+                   placeholder="RESET" autocapitalize="characters"
+                   autocomplete="off" required />
+          </div>
+
+          <div class="tx-edit-actions">
+            <span class="pf-reset-hint" id="pf-reset-hint">Waiting for confirmation…</span>
+            <div class="tx-edit-actions-right">
+              <button type="button" class="btn btn-ghost"  id="pf-reset-cancel">Cancel</button>
+              <button type="submit" class="btn btn-danger" id="pf-reset-submit" disabled>Reset the month</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
 
   <!-- ===== Keyboard-shortcuts help modal (toggled by '?' key) ===== -->
   <div class="modal-overlay" id="help-modal" hidden>

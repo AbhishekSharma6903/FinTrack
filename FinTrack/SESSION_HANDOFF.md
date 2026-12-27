@@ -102,9 +102,10 @@ More recipes (psql, clean-slate SQL, git flow) are in `Imp commands.md`.
   | 1–2   | Prod-grade UI foundation (design tokens, router, toasts, loading)  | ✅ merged (PR #7) |
   | 2b    | REST endpoints for UI (`/transactions`, `/summary`, kill-switch)   | ✅ merged (PR #8) |
   | 3     | Live month-badge, Today sidebar, keyboard shortcuts                | ✅ committed on `feat/ui-chat-redesign` |
-  | **4** | **Transactions page (table + filter + inline edit + delete)**      | 🚧 **in progress** — this session |
-  | 5     | Profile page: kill-switch (reset-month) UI + settings              | ⏳ next |
-  | 6     | Charts (net-worth timeline, category trends) + mobile polish       | ⏳ later |
+  | 4     | Transactions page (table + filter + inline edit + delete)          | ✅ committed on `feat/ui-chat-redesign` |
+  | **5** | **Profile page: install info + danger zone (reset-month + clear chat)** | 🚧 **in progress** — this session |
+  | 6     | Charts (net-worth timeline, category trends) + mobile polish       | ⏳ next |
+  | 7     | Push branch, open PR, merge to main                                | ⏳ when the whole redesign is done |
 
 ### What exists but is NOT wired to a UI yet (so you can plan phases)
 
@@ -116,14 +117,16 @@ Backend endpoints that are ready and waiting:
 | `GET  /summary/{user_id}`                   | Month-badge              | charts (phase 6) |
 | `PATCH /transactions/{id}?user_id=`         | Phase 4 edit modal       | — |
 | `DELETE /transactions/{id}?user_id=`        | Phase 4 delete button    | — |
-| `POST /admin/reset-month` (needs `confirm:"RESET"`) | *(nobody yet)*   | **Phase 5 profile** |
-| `GET  /conversations/{user_id}` + `DELETE`  | Chat page (load + reset) | — |
+| `POST /admin/reset-month` (needs `confirm:"RESET"`) | Phase 5 Profile  | — |
+| `GET  /conversations/{user_id}` + `DELETE`  | Chat page + Phase 5 Profile | — |
+| `GET /health`                               | header status + Phase 5 Profile | — |
+
 
 ---
 
 ## 5. Next up — exact TODO list
 
-### Phase 4 — Transactions page (this session)
+### Phase 4 — Transactions page ✅ done
 
 - [x] Replace the `<section data-route="transactions">` placeholder in
       `index.html` with: filter bar (month picker + category + search +
@@ -138,29 +141,51 @@ Backend endpoints that are ready and waiting:
       - After any mutation: `summary.refresh()` + `today.refresh()` + reload table
 - [x] Add CSS for filter-bar + stats strip + table + edit-modal (reuse
       design tokens, no raw colours/px below the token block).
-- [ ] Verify end-to-end: filter by month, edit a txn, delete a txn, confirm
+- [x] Verify end-to-end: filter by month, edit a txn, delete a txn, confirm
       the header badge pulses + sidebar updates.
 
-### Phase 5 — Profile page (next session)
+### Phase 5 — Profile page (this session)
 
-- [ ] Replace the Profile placeholder with:
-      - display current `user_id`, model, provider, tools_count (from `/health`)
-      - **Danger zone** card:
-          - "Reset this month" → modal asking user to type `RESET` →
-            `POST /admin/reset-month` with `{user_id, month, confirm:"RESET"}`
-          - "Clear chat history" → reuse existing `DELETE /conversations/{user_id}`
-      - Keyboard-shortcut list (static from help modal, nice to show)
-- [ ] After reset-month: refresh summary badge, today sidebar, transactions
-      table (if visible), and show toast with counts returned by API.
+- [x] Replace the Profile placeholder with three stacked cards:
+      - **This install** — `user_id`, model, provider, tools, memory,
+        status (populated from `/health` on first visit)
+      - **Keyboard shortcuts** — static reminder table
+      - **Danger zone** — `.profile-danger` card with red border
+- [x] Add a `profile` module in `app.js`:
+      - lazy-loads on route enter (`route:changed` event)
+      - **Clear chat** → `confirm()` → `DELETE /conversations/{user_id}`;
+        also empties the chat page's DOM
+      - **Reset month** → opens a modal that forces the user to type
+        `RESET` (submit disabled until exact match) → `POST /admin/reset-month`
+        with `{user_id, month, confirm:"RESET"}`
+      - On success: toast with counts + `summary.refresh()` +
+        `today.refresh()` + `transactions.reload()` + clears chat DOM
+- [x] Add CSS for profile cards, danger-zone layout, typed-RESET modal.
+- [x] Verify: backend returns 400 for wrong `confirm`, 400 for bad month,
+      200 with counts on correct payload. Static assets serve. JS passes
+      `node --check`.
 
-### Phase 6 — (backlog, not now)
+### Phase 6 — Charts + mobile polish (next session)
 
 - [ ] Charts page: net-worth timeline, category-trends sparkline, uses
       `insights-server` tools or a new `/charts/*` endpoint.
 - [ ] Mobile layout: today sidebar currently hidden `<720px`, needs a
       bottom-sheet pattern.
+- [ ] Decide between adding a 4th nav tab (`#/charts`) or embedding
+      sparklines on the Transactions page stats strip.
+
+### Phase 7 — Ship it
+
+- [ ] `git push -u origin feat/ui-chat-redesign`, open a PR with a
+      short demo video / screenshot grid, merge to `main`.
+- [ ] Update `Readme.md` with the new UI section + screenshot.
+
+### Backlog (further out)
+
 - [ ] RAG over `conversations` once history gets long enough.
 - [ ] Alembic migrations (schema is still `create_all()` on startup).
+- [ ] Multi-user auth — `USER_ID = "abhishek"` is hardcoded in `app.js`.
+
 
 ---
 
@@ -241,6 +266,6 @@ Do this in order:
 
 ---
 
-*Last updated: Phase 4 — Transactions page UI being wired up. Keep this
-short, truthful, and maintained. If it drifts, future-you is the one
-who pays.*
+*Last updated: Phase 5 — Profile page (install info + danger zone) shipped.
+Next up is Phase 6 (charts + mobile polish). Keep this short, truthful, and
+maintained. If it drifts, future-you is the one who pays.*

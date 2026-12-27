@@ -910,13 +910,169 @@ const transactions = (function () {
 })();
 
 
+/* ─── 6f. PROFILE PAGE (install info + danger zone) ──────────────────────── */
+/* Lives at #/profile. Two responsibilities:
+     1. Populate the "This install" card from GET /health (read-only).
+     2. Wire the two destructive actions in the Danger Zone:
+          - Clear chat history  → DELETE /conversations/{user_id}
+          - Reset a month       → POST /admin/reset-month with typed "RESET"
+   Both actions, on success, call summary.refresh() + today.refresh() +
+   transactions.reload() so no stale data lingers on other tabs. */
+
+const profile = (function () {
+  function $(id) { return document.getElementById(id); }
+
+  let isLoaded = false;   // lazy health fetch flag
+
+  async function refreshInfo() {
+    $("pf-user").textContent = USER_ID;
+    try {
+      const h = await api.get("/health");
+      $("pf-model").textContent    = h.model    || "—";
+      $("pf-provider").textContent = h.provider || "—";
+      $("pf-tools").textContent    = `${h.tools_count ?? "?"} discovered`;
+      $("pf-memory").textContent   = h.memory   || "—";
+      $("pf-status").textContent   = h.status   || "ok";
+      $("pf-status").dataset.ok    = (h.status === "ok") ? "1" : "0";
+    } catch (err) {
+      $("pf-status").textContent = "offline";
+      $("pf-status").dataset.ok  = "0";
+    }
+  }
+
+  /* ----- Clear chat history (reuses existing endpoint) --------------- */
+  async function clearChat() {
+    if (!confirm(
+      "Clear your entire conversation history?\n\n" +
+      "(Transactions, budgets, goals and holdings stay untouched — " +
+      "only chat memory is wiped.)"
+    )) return;
+
+    const btn  = $("pf-clear-chat");
+    const stop = loading(btn);
+    try {
+      const res = await api.del("/conversations/" + encodeURIComponent(USER_ID));
+      toast.success(res && res.message ? res.message : "Chat history cleared");
+      // Also empty the chat page's DOM so if the user navigates back, it's fresh
+      const chatEl = document.getElementById("chat-main");
+      if (chatEl) {
+        chatEl.innerHTML = "";
+        const empty = document.getElementById("chat-empty");
+        if (empty) { chatEl.appendChild(empty); empty.hidden = false; }
+      }
+    } catch (err) {
+      toast.error("Clear failed: " + err.message);
+    } finally {
+      stop();
+    }
+  }
+
+  /* ----- Reset-month modal ------------------------------------------- */
+  function currentMonthStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  }
+
+  function openResetModal() {
+    $("pf-reset-month-input").value = currentMonthStr();
+    $("pf-reset-confirm").value = "";
+    $("pf-reset-submit").disabled = true;
+    $("pf-reset-hint").textContent = "Waiting for confirmation…";
+    $("pf-reset-hint").dataset.state = "waiting";
+    $("pf-reset-modal").hidden = false;
+    setTimeout(() => $("pf-reset-confirm").focus(), 60);
+  }
+  function closeResetModal() { $("pf-reset-modal").hidden = true; }
+
+  function onConfirmInput() {
+    // Only enable submit when the user has typed EXACTLY "RESET".
+    // Matches the backend's interlock in POST /admin/reset-month.
+    const ok = $("pf-reset-confirm").value === "RESET";
+    $("pf-reset-submit").disabled = !ok;
+    $("pf-reset-hint").textContent = ok
+      ? "Confirmed — this will delete data."
+      : "Waiting for confirmation…";
+    $("pf-reset-hint").dataset.state = ok ? "armed" : "waiting";
+  }
+
+  async function submitReset(e) {
+    e.preventDefault();
+    const month = $("pf-reset-month-input").value;
+    if (!month) { toast.error("Pick a month first"); return; }
+    if ($("pf-reset-confirm").value !== "RESET") {
+      toast.error('Type RESET (all caps) to confirm'); return;
+    }
+
+    const btn  = $("pf-reset-submit");
+    const stop = loading(btn);
+    try {
+      const res = await api.post("/admin/reset-month", {
+        user_id: USER_ID,
+        month:   month,
+        confirm: "RESET",
+      });
+      // Backend returns {ok, month, transactions_deleted, conversations_deleted}
+      const txN = res.transactions_deleted ?? 0;
+      const cvN = res.conversations_deleted ?? 0;
+      toast.success(
+        `Reset ${month}: ${txN} txn${txN === 1 ? "" : "s"} + ${cvN} message${cvN === 1 ? "" : "s"} cleared`
+      );
+      closeResetModal();
+
+      // Refresh every cross-page data surface so nothing is stale.
+      summary.refresh();
+      today.refresh();
+      if (typeof transactions !== "undefined" && transactions.reload) {
+        transactions.reload();
+      }
+      // Also clear chat DOM — memory is gone, visible log should match.
+      const chatEl = document.getElementById("chat-main");
+      if (chatEl) {
+        chatEl.innerHTML = "";
+        const empty = document.getElementById("chat-empty");
+        if (empty) { chatEl.appendChild(empty); empty.hidden = false; }
+      }
+    } catch (err) {
+      toast.error("Reset failed: " + err.message);
+    } finally {
+      stop();
+    }
+  }
+
+  /* ----- Wiring ------------------------------------------------------- */
+  function bind() {
+    $("pf-clear-chat").addEventListener("click",  clearChat);
+    $("pf-reset-month").addEventListener("click", openResetModal);
+    $("pf-reset-close").addEventListener("click",  closeResetModal);
+    $("pf-reset-cancel").addEventListener("click", closeResetModal);
+    $("pf-reset-confirm").addEventListener("input", onConfirmInput);
+    $("pf-reset-form").addEventListener("submit",   submitReset);
+    // Click outside dialog = close
+    $("pf-reset-modal").addEventListener("click", (e) => {
+      if (e.target === $("pf-reset-modal")) closeResetModal();
+    });
+  }
+
+  function onRouteChanged(e) {
+    if (e.detail && e.detail.route === "profile" && !isLoaded) {
+      isLoaded = true;
+      refreshInfo();
+    }
+  }
+
+  return { bind, onRouteChanged, refreshInfo };
+})();
+
+
 /* ─── 7. BOOT ────────────────────────────────────────────────────────────── */
 
 async function boot() {
   renderRoute();
   chat.bindEvents();
   transactions.bind();
+  profile.bind();
   window.addEventListener("route:changed", transactions.onRouteChanged);
+  window.addEventListener("route:changed", profile.onRouteChanged);
 
   // Health check — shows tools_count + model in header status
   try {
@@ -934,10 +1090,12 @@ async function boot() {
   shortcuts.bind();
   modal.bindClose();
 
-  // If the user landed directly on #/transactions (deep link), trigger
-  // the lazy-load manually since the router already fired before we bound.
+  // Deep-link support: if the user landed directly on a non-default route,
+  // trigger that module's lazy-load since the router fired before we bound.
   if (window.location.hash === "#/transactions") {
     transactions.onRouteChanged({ detail: { route: "transactions" } });
+  } else if (window.location.hash === "#/profile") {
+    profile.onRouteChanged({ detail: { route: "profile" } });
   }
 }
 
