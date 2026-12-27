@@ -92,21 +92,17 @@ More recipes (psql, clean-slate SQL, git flow) are in `Imp commands.md`.
 
 ## 4. Current state (as of this handoff)
 
-- **Branch:** `feat/ui-chat-redesign` (local + pushed to `origin`)
-- **Base:** `main` already has prod-grade UI foundation **+** REST
-  endpoints for the UI (PRs #7 and #8)
-- **Session 5 UI redesign — phase tracker:**
+- **Branch:** `chore/alembic-migrations` (this session — unpushed)
+- **Previous work:** Session 5 (PR #9) is merged to `main`. That shipped
+  Markdown chat, Transactions page, Insights with 4 SVG charts, and the
+  reset-month kill-switch.
+- **Session 6 — Alembic migrations:**
 
   | Phase | Scope                                                              | Status |
   |-------|--------------------------------------------------------------------|--------|
-  | 1–2   | Prod-grade UI foundation (design tokens, router, toasts, loading)  | ✅ merged (PR #7) |
-  | 2b    | REST endpoints for UI (`/transactions`, `/summary`, kill-switch)   | ✅ merged (PR #8) |
-  | 3     | Live month-badge, Today sidebar, keyboard shortcuts                | ✅ committed |
-  | 4     | Transactions page (table + filter + inline edit + delete)          | ✅ committed |
-  | 5     | Profile page (install info + danger zone)                          | ✅ shipped, then rewritten in Phase 6 |
-  | 6     | Markdown chat + Insights page (4 charts) replacing Profile         | ✅ committed |
-  | **7** | **Push + readme refresh + PR description**                         | 🚧 **this session** |
-  | 8     | Open & merge PR, then Alembic migrations / mobile polish / Insights v2 | ⏳ next |
+  | Session 5 | Full UI redesign (merged via PR #9)                            | ✅ on main |
+  | **S6** | **Alembic migrations — replace create_all() with versioned scripts** | 🚧 **this session** |
+  | S7    | Pick next: mobile polish OR Insights v2 OR scheduled jobs          | ⏳ next |
 
 ### What exists but is NOT wired to a UI yet (so you can plan phases)
 
@@ -192,33 +188,55 @@ Backend endpoints that are ready and waiting:
 - [x] Mobile breakpoints: KPIs → 2-up @ 920px → 1-up @ 480px; chart
       row stacks vertically.
 
-### Phase 7 — Ship it (this session)
+### Phase 7 — Ship it ✅ merged as PR #9
 
-- [x] `git push` the 3 Session-5 commits to `origin/feat/ui-chat-redesign`
-- [x] Refresh `Readme.md`:
-      - new "🖥 Web UI" section (pages, shortcuts, "why no React")
-      - roadmap: move web UI / memory / UI endpoints / shortcuts to
-        Completed; refresh Next-up + Future
-      - fix stale `openai/gpt-oss-20b` → `openai/gpt-oss-120b` in
-        three spots (ASCII arch, health-check expected output, env
-        example)
-- [x] Write `.github/PR_BODY_session_5.md` — a paste-ready PR
-      description that walks the reviewer through all 4 commits
-      with a click-through test script
+(Everything from Phase 7 is now on `main`. Kept the checkboxes above
+as a record of what shipped.)
 
-### Phase 8 — Post-merge (next session)
+### Session 6 — Alembic migrations (this session)
 
-- [ ] **Open the PR on GitHub.** Branch is already pushed; the
-      "Compare & pull request" banner should be waiting for you.
-      Paste the contents of `.github/PR_BODY_session_5.md` as the
-      description. Add screenshots of Chat (showing markdown), the
-      Transactions page, and Insights (with the donut + bars).
-- [ ] **After merge:** `git checkout main && git pull`, delete the
-      feature branch locally and on origin, `git fetch --prune`.
-- [ ] Pick one of these (all in §Backlog):
-      - **Alembic migrations** — unblocks safe schema changes
-      - **Mobile polish** — Today sidebar as bottom-sheet
-      - **Insights v2** — month-over-month trend line + budget-vs-actual
+- [x] Scaffold `migrations/` at the repo root — `alembic.ini`, `env.py`,
+      `models.py`, `script.py.mako`, `requirements.txt`, `Dockerfile`.
+- [x] Consolidate all 7 tables (transactions, budgets, holdings, sip_entries,
+      goals, goal_contributions, conversations) into a single `Base` in
+      `migrations/models.py`. Enums stay `native_enum=False` with the
+      same value lists the services use.
+- [x] Hand-write `0001_baseline.py` representing the current schema.
+- [x] Add `0002_add_transaction_tags.py` as a real follow-up migration
+      (adds `tags TEXT[]` to `transactions`) to prove the full flow.
+- [x] New `migrator` compose service — builds from `migrations/`,
+      runs `alembic upgrade head`, exits. Every service that owns
+      tables depends on it via `service_completed_successfully`.
+- [x] Neutralize `create_all()` in each server's `database.py` and in
+      `ai-gateway/memory.py` — kept the function as a no-op so the
+      lifespan code didn't need touching.
+- [x] Strip `+asyncpg` from `DATABASE_URL` inside `env.py` (Alembic is
+      sync-only; services keep async at runtime).
+- [x] Boot bootstrap: `alembic stamp 0001_baseline` against the existing
+      DB, then `alembic upgrade head` ran `0002` cleanly.
+- [x] Prove symmetry: `downgrade -1` → `tags` gone, `upgrade head` →
+      `tags` back, 15 existing rows preserved through all three steps.
+- [x] Added two new LESSONS.md entries (asyncpg driver + stamp-before-
+      upgrade) and a full "🧬 Alembic migrations" section to
+      `Imp commands.md`.
+- [x] Full-stack verify: `docker compose up -d --build` → all 8 services
+      up (migrator exits 0 before servers boot), 30 tools cached,
+      `/summary/abhishek` returns correct data, UI still works.
+
+### Session 7 — Next (pick one)
+
+- [ ] **Mobile polish** — Today sidebar as a bottom-sheet instead of
+      disappearing at `<720px`. Half-session, low risk.
+- [ ] **Insights v2** — month-over-month trend line via the
+      `insights-server` `get_spending_trends` tool + per-category
+      budget-vs-actual gauges. ~1 session.
+- [ ] **Scheduled jobs** — monthly summary notification, SIP reminder.
+      Needs APScheduler + a new `jobs` table — which Alembic now makes
+      trivial to add. ~1 session.
+- [ ] **Multi-user auth** — the biggest unlock. `USER_ID` is still
+      hardcoded in `app.js`; adding real auth means a `users` table,
+      login/logout UI, session cookies, and per-request user resolution.
+      ~2 sessions.
 
 ### Backlog (further out)
 
@@ -311,7 +329,8 @@ Do this in order:
 
 ---
 
-*Last updated: Phase 7 — Session 5 branch pushed, readme refreshed, PR
-description drafted. The actual PR open + merge is a GitHub-side action
-for you to do; the content is all ready. If it drifts, future-you is
-the one who pays.*
+*Last updated: Session 6 — Alembic migrations in. Schema is now versioned
+via `migrations/` + a `migrator` compose service. `create_all()` is dead;
+servers wait for `alembic upgrade head` before booting. 15 existing rows
+preserved through a full down/up cycle. Next: pick mobile polish, Insights
+v2, scheduled jobs, or multi-user auth.*

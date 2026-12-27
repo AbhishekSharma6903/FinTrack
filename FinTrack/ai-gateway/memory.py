@@ -67,9 +67,12 @@ class ConversationMessage(Base):
 
 
 async def init_memory_db():
-    """Create the conversations table if it doesn't exist. Called from gateway lifespan."""
-    async with _engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    """
+    No-op since the Alembic `migrator` compose service now owns the
+    `conversations` table schema. We keep this function so main.py's
+    lifespan code stays unchanged. See /migrations/ at the repo root.
+    """
+    return
 
 
 # ── Load / save / clear ────────────────────────────────────────────────────────

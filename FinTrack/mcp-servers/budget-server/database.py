@@ -23,9 +23,12 @@ AsyncSessionLocal = async_sessionmaker(
 
 
 async def init_db():
-    """Called on server startup — creates the 'budgets' table if it doesn't exist."""
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    """
+    No-op since the Alembic `migrator` compose service now owns schema creation.
+    We keep this function so main.py's lifespan code stays unchanged.
+    See /migrations/ at the repo root.
+    """
+    return
 
 
 async def get_db():

@@ -17,9 +17,13 @@ AsyncSessionLocal = async_sessionmaker(
 
 
 async def init_db():
-    """Create all tables on startup."""
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    """
+    No-op since the Alembic `migrator` compose service now owns schema creation.
+    We keep this function so main.py's lifespan code stays unchanged — if a
+    future refactor removes the call, nothing breaks. See /migrations/ at the
+    repo root for the actual schema-management flow.
+    """
+    return
 
 
 async def get_db():

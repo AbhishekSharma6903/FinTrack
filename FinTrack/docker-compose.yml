@@ -26,6 +26,24 @@ services:
       timeout: 5s
       retries: 5
 
+  # ── Schema migrator (Alembic) ────────────────────────────────────────────
+  # Runs `alembic upgrade head` against Postgres, then exits. Every service
+  # that owns tables depends on this with `service_completed_successfully`,
+  # so the servers only start AFTER migrations finish. Replaces the old
+  # per-service create_all() calls (which stayed in the code as no-ops).
+  migrator:
+    build:
+      context: ./migrations
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # restart: "no" is the default, but spelling it out signals intent:
+    # this container runs once, exits 0, done.
+    restart: "no"
+
   expense-server:
     build:
       context: ./mcp-servers/expense-server
@@ -40,6 +58,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
     volumes:
       - ./mcp-servers/expense-server:/app
     command: uvicorn main:app --host 0.0.0.0 --port 8001 --reload
@@ -56,6 +76,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
     volumes:
       - ./mcp-servers/budget-server:/app
     command: uvicorn main:app --host 0.0.0.0 --port 8002 --reload
@@ -72,6 +94,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
     volumes:
       - ./mcp-servers/invest-server:/app
     command: uvicorn main:app --host 0.0.0.0 --port 8003 --reload
@@ -88,6 +112,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
     volumes:
       - ./mcp-servers/insights-server:/app
     command: uvicorn main:app --host 0.0.0.0 --port 8004 --reload
@@ -104,6 +130,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
     volumes:
       - ./mcp-servers/goals-server:/app
     command: uvicorn main:app --host 0.0.0.0 --port 8005 --reload
@@ -122,11 +150,18 @@ services:
     ports:
       - "8000:8000"
     depends_on:
-      - expense-server
-      - budget-server
-      - invest-server
-      - insights-server
-      - goals-server
+      migrator:
+        condition: service_completed_successfully
+      expense-server:
+        condition: service_started
+      budget-server:
+        condition: service_started
+      invest-server:
+        condition: service_started
+      insights-server:
+        condition: service_started
+      goals-server:
+        condition: service_started
     volumes:
       - ./ai-gateway:/app
     command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload

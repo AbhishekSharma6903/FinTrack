@@ -74,12 +74,48 @@ A short log of real bugs we hit and how we fixed them. Interview-friendly: each 
 
 ---
 
+---
+
+## 6. Alembic's env.py tripped on asyncpg driver — "Can't load plugin"
+
+**What went wrong:** First attempt to run `alembic upgrade head` in the new migrator container crashed with `NoSuchModuleError: Can't load plugin: sqlalchemy.dialects:postgresql.asyncpg`. The service's `DATABASE_URL` was `postgresql+asyncpg://...` — the async driver that every runtime service uses — and Alembic tried to use it too.
+
+**Why:** Alembic's migration context is **synchronous by design** (migrations are short DDL transactions, async buys nothing). Our `DATABASE_URL` env var is the same string shared across all services, so it carries the `+asyncpg` driver suffix the runtime code expects. Alembic doesn't bundle asyncpg — and even if it did, it'd fail because the migration machinery wants sync semantics.
+
+**Fix:** In `migrations/env.py`, strip the suffix at startup:
+
+```python
+_db_url = os.getenv("DATABASE_URL", "")
+_db_url = _db_url.replace("postgresql+asyncpg://", "postgresql://")
+config.set_main_option("sqlalchemy.url", _db_url)
+```
+
+Pair that with `psycopg2-binary` in the migrator's `requirements.txt` so the sync driver is actually installed. The runtime services keep using asyncpg untouched.
+
+**Lesson:** One `DATABASE_URL` for the whole app sounds elegant until two consumers want it differently. The *honest* fix is to normalize at the edge — let both consumers read the same env var but transform it to what they need, instead of inventing a second env var. Keeps `.env.example` small and the deployment story simple.
+
+---
+
+## 7. Adopting Alembic on a live DB — `stamp` before `upgrade`
+
+**What went wrong:** First run of `alembic upgrade head` against the existing DB immediately crashed with `DuplicateTable: relation "transactions" already exists`. The baseline migration tried to `CREATE TABLE transactions`, but the table had been there for weeks — it was built by `Base.metadata.create_all()` on each service's first boot.
+
+**Why:** Alembic doesn't know anything existed before its first revision. On a fresh DB, `upgrade head` starts from `base` and builds everything up. On an *existing* DB, it still starts from `base` — which is wrong.
+
+**Fix:** One-time `alembic stamp 0001_baseline` after introducing Alembic. This writes the row into `alembic_version` saying *"treat `0001_baseline` as already applied"* without running any SQL. Subsequent `alembic upgrade head` calls then only run migrations *after* the baseline (in our case, `0002_add_transaction_tags`), which is exactly right.
+
+**Lesson:** Database migration tools assume they've been there since day one. When you retrofit them onto an existing schema, there's always a "tell the tool the current state is correct, trust me" step — in Alembic it's `stamp`, in Django it's `--fake`, in Flyway it's `baseline`. Don't skip it; you'll either crash on CREATE or, worse, wipe the DB trying to "reconcile."
+
+---
+
 ## 🔭 Cross-cutting patterns I've internalized
 
 - **Observability is 10× your debug speed.** Every bug above was debugged in minutes because I could see raw tool-call JSON, tail docker logs live, and query the DB directly. In agentic systems, honest intermediate data is non-negotiable.
 - **Prefer "no surface area" to "validated surface area".** When possible, make the bad thing impossible instead of forbidden (e.g. remove `user_id` from LLM-visible schemas entirely instead of validating it).
 - **Free tiers rotate — build the exit ramp early.** Groq moved Llama models to paid without warning. Our code was already provider-agnostic (`AI_BASE_URL`, `AI_MODEL` env vars), so we switched in 60 seconds.
+- **Normalize at the edge, share the env.** One `DATABASE_URL` + per-consumer transforms beats proliferating env vars for every driver.
 
 ---
 
-*This log is updated as new issues come up. Last entry: Session 4 (Dec 2026).*
+*This log is updated as new issues come up. Last entry: Alembic migrations (Session 6, Dec 2026).*
+
