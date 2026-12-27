@@ -136,6 +136,30 @@ services:
       - ./mcp-servers/goals-server:/app
     command: uvicorn main:app --host 0.0.0.0 --port 8005 --reload
 
+  # ── Jobs worker (APScheduler) ────────────────────────────────────────────
+  # Runs monthly_summary (1st @09:00) + sip_reminder (5th @09:00). Each job
+  # has an LLM-first + deterministic-fallback implementation. Persists
+  # job_runs rows so the Insights page can show recent activity.
+  # Exposes an internal :8100 trigger API that the gateway's admin endpoint
+  # calls. NOT port-mapped to the host — only reachable on the Docker net.
+  jobs-worker:
+    build:
+      context: ./jobs-worker
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+      AI_BASE_URL: ${AI_BASE_URL}
+      AI_API_KEY: ${AI_API_KEY}
+      AI_MODEL: ${AI_MODEL}
+      GATEWAY_URL: http://ai-gateway:8000
+      JOBS_DEFAULT_USER_ID: abhishek
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+    volumes:
+      - ./jobs-worker:/app
+    # No ports stanza — this service is internal-only.
+
   ai-gateway:
     build:
       context: ./ai-gateway

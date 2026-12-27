@@ -1242,6 +1242,78 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* ── Recent activity feed (scheduled jobs that ran) ───────────────────── */
+.insights-activity {
+  background: var(--surface-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--space-4) var(--space-5);
+}
+.insights-activity-header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.insights-activity-header h3 {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.insights-activity-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.activity-row {
+  display: grid;
+  grid-template-columns: 80px 150px 1fr auto;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+.activity-status {
+  display: inline-block;
+  text-align: center;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.activity-status-success  { background: var(--success-soft); color: var(--success); }
+.activity-status-fallback { background: var(--warning-soft); color: var(--warning); }
+.activity-status-failed   { background: var(--danger-soft);  color: var(--danger);  }
+.activity-status-running  { background: var(--accent-soft);  color: var(--accent);  }
+.activity-name {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.activity-preview {
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.activity-time {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  .activity-row { grid-template-columns: 70px 1fr; row-gap: 2px; }
+  .activity-preview, .activity-time { grid-column: 1 / -1; }
+}
+
 /* ── KPI tiles: 4-across on desktop, wraps on mobile ─────────────────── */
 .insights-kpis {
   display: grid;

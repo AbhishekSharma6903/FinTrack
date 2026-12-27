@@ -445,6 +445,49 @@ async def admin_reset_month(body: ResetMonthRequest):
 
 
 
+
+
+
+# ── Jobs read API + admin trigger (Session 7) ──────────────────────────────
+# The jobs-worker service owns writes; the gateway owns UI-facing reads.
+# `/admin/jobs/{name}/run` forwards to the worker's internal :8100 trigger.
+
+from db_jobs import list_jobs as _list_jobs, list_runs as _list_runs, trigger_job as _trigger_job
+
+
+@app.get("/jobs/{user_id}")
+async def get_jobs(user_id: str):
+    """List all scheduled jobs for the user (whether enabled or not)."""
+    return {"user_id": user_id, "jobs": await _list_jobs(user_id)}
+
+
+@app.get("/jobs/{user_id}/runs")
+async def get_job_runs(user_id: str, limit: int = 20):
+    """
+    Last N job_runs (newest first). The Insights page shows the top 3.
+    Each row includes status (success / fallback / failed / running) and
+    the job's output JSON — enough for a compact activity feed.
+    """
+    return {"user_id": user_id, "runs": await _list_runs(user_id, limit=limit)}
+
+
+@app.post("/admin/jobs/{job_name}/run")
+async def admin_trigger_job(job_name: str, user_id: str):
+    """
+    Fire a job immediately (bypass the cron). Returns as soon as the worker
+    has accepted the request — the actual work happens async. Check
+    GET /jobs/{user_id}/runs after a moment to see the row appear.
+
+    No auth: this is a dev-time endpoint. When auth lands in a later
+    session, this gets a decorator that requires an admin role.
+    """
+    try:
+        res = await _trigger_job(job_name, user_id)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"Worker unreachable: {e}")
+    return res
+
+
 @app.get("/health")
 async def health():
     global _cached_tools

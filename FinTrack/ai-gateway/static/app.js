@@ -1049,15 +1049,17 @@ const insights = (function () {
   async function refreshAll() {
     const month = currentMonth || currentMonthStr();
     $("in-sub").textContent = `Showing ${monthLabel(month)}.`;
-    // Fetch both endpoints in parallel — no dependency between them.
-    const [summary, txnsResp] = await Promise.all([
+    // Fetch everything in parallel — no dependency between endpoints.
+    const [summary, txnsResp, runsResp] = await Promise.all([
       api.get(`/summary/${USER_ID}?month=${month}`).catch(() => null),
       api.get(`/transactions/${USER_ID}?month=${month}&limit=500`).catch(() => null),
+      api.get(`/jobs/${USER_ID}/runs?limit=3`).catch(() => null),
     ]);
     renderKpis(summary);
     renderDonut(summary);
     renderDaily(txnsResp, month);
     renderMerchants(txnsResp);
+    renderActivity(runsResp);
   }
 
   /* ----- KPI tiles ---------------------------------------------------- */
@@ -1242,6 +1244,61 @@ const insights = (function () {
           </span>
           <span class="merchant-amt">₹${fmtMoney(amt)}</span>
         </li>`;
+    }).join("");
+  }
+
+  /* ----- Recent activity (scheduled job runs) ----------------------- */
+  function renderActivity(resp) {
+    const section = $("in-activity");
+    const list    = $("in-activity-list");
+    if (!section || !list) return;
+
+    const runs = (resp && resp.runs) || [];
+    if (runs.length === 0) {
+      // No runs yet → keep the whole section hidden (less visual noise).
+      section.hidden = true;
+      return;
+    }
+    section.hidden = false;
+
+    list.innerHTML = runs.map((r) => {
+      // Timestamp "15 Dec, 14:03"
+      const ts = r.started_at
+        ? new Date(r.started_at).toLocaleString("en-IN", {
+            day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit",
+            hour12: false,
+          })
+        : "—";
+
+      // Pull a short preview from the output JSON. Each job writes a
+      // different shape; we read both of the common ones gracefully.
+      const o = r.output || {};
+      let preview = "";
+      if (o.skipped) {
+        preview = `skipped (${o.reason || "no action needed"})`;
+      } else if (o.message) {
+        // Strip markdown for a cleaner one-liner preview.
+        preview = o.message.replace(/[*_`#>]/g, "").trim();
+      } else if (o.error) {
+        preview = `error: ${o.error}`;
+      } else {
+        preview = "completed";
+      }
+      if (preview.length > 110) preview = preview.slice(0, 107) + "…";
+
+      // Job name → human label
+      const label = r.job_name === "monthly_summary" ? "Monthly recap"
+                  : r.job_name === "sip_reminder"    ? "SIP reminder"
+                  : r.job_name;
+
+      return `
+        <li class="activity-row">
+          <span class="activity-status activity-status-${r.status}">${r.status}</span>
+          <span class="activity-name">${escapeHtml(label)}</span>
+          <span class="activity-preview">${escapeHtml(preview)}</span>
+          <span class="activity-time">${escapeHtml(ts)}</span>
+        </li>
+      `;
     }).join("");
   }
 

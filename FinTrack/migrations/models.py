@@ -21,7 +21,7 @@ from datetime import datetime
 import uuid
 
 from sqlalchemy import (
-    Column, String, Numeric, DateTime, Text, Integer, Index,
+    Column, String, Numeric, DateTime, Text, Integer, Boolean, Index,
     ForeignKey, UniqueConstraint, Enum as SAEnum,
 )
 from sqlalchemy.dialects.postgresql import UUID, JSONB, ARRAY
@@ -170,3 +170,38 @@ class ConversationMessage(Base):
     __table_args__ = (
         Index("idx_conv_user_created", "user_id", "created_at"),
     )
+
+
+# ── jobs-worker → scheduled_jobs + job_runs (added in migration 0003) ─────
+
+_JOB_RUN_STATUS = ("running", "success", "failed", "fallback")
+
+
+class ScheduledJob(Base):
+    __tablename__ = "scheduled_jobs"
+
+    id         = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id    = Column(String(100), nullable=False, index=True)
+    name       = Column(String(100), nullable=False)
+    cron       = Column(String(50),  nullable=False)
+    enabled    = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name="uq_jobs_user_name"),
+    )
+
+
+class JobRun(Base):
+    __tablename__ = "job_runs"
+
+    id          = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    job_id      = Column(UUID(as_uuid=True),
+                         ForeignKey("scheduled_jobs.id", ondelete="CASCADE"),
+                         nullable=False)
+    user_id     = Column(String(100), nullable=False, index=True)
+    started_at  = Column(DateTime, nullable=False)
+    finished_at = Column(DateTime, nullable=True)
+    status      = Column(SAEnum(*_JOB_RUN_STATUS, name="jobrunstatus",
+                                native_enum=False, length=20), nullable=False)
+    output      = Column(JSONB, nullable=True)

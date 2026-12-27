@@ -92,17 +92,18 @@ More recipes (psql, clean-slate SQL, git flow) are in `Imp commands.md`.
 
 ## 4. Current state (as of this handoff)
 
-- **Branch:** `chore/alembic-migrations` (this session — unpushed)
-- **Previous work:** Session 5 (PR #9) is merged to `main`. That shipped
-  Markdown chat, Transactions page, Insights with 4 SVG charts, and the
-  reset-month kill-switch.
-- **Session 6 — Alembic migrations:**
+- **Branch:** `feat/scheduled-jobs` (this session, stacked on
+  `chore/alembic-migrations`)
+- **Previous work:** Session 5 (PR #9) is on `main`. Session 6
+  (`chore/alembic-migrations`) is pushed, pending merge.
+- **Session 7 — Scheduled jobs:**
 
   | Phase | Scope                                                              | Status |
   |-------|--------------------------------------------------------------------|--------|
   | Session 5 | Full UI redesign (merged via PR #9)                            | ✅ on main |
-  | **S6** | **Alembic migrations — replace create_all() with versioned scripts** | 🚧 **this session** |
-  | S7    | Pick next: mobile polish OR Insights v2 OR scheduled jobs          | ⏳ next |
+  | Session 6 | Alembic migrations                                              | ✅ pushed, awaiting merge |
+  | **S7** | **Scheduled jobs (APScheduler worker + 2 built-in jobs + UI)**    | 🚧 **this session** |
+  | S8    | Pick next: mobile polish OR Insights v2 OR multi-user auth         | ⏳ next |
 
 ### What exists but is NOT wired to a UI yet (so you can plan phases)
 
@@ -193,50 +194,67 @@ Backend endpoints that are ready and waiting:
 (Everything from Phase 7 is now on `main`. Kept the checkboxes above
 as a record of what shipped.)
 
-### Session 6 — Alembic migrations (this session)
+### Session 7 — Scheduled jobs (this session)
 
-- [x] Scaffold `migrations/` at the repo root — `alembic.ini`, `env.py`,
-      `models.py`, `script.py.mako`, `requirements.txt`, `Dockerfile`.
-- [x] Consolidate all 7 tables (transactions, budgets, holdings, sip_entries,
-      goals, goal_contributions, conversations) into a single `Base` in
-      `migrations/models.py`. Enums stay `native_enum=False` with the
-      same value lists the services use.
-- [x] Hand-write `0001_baseline.py` representing the current schema.
-- [x] Add `0002_add_transaction_tags.py` as a real follow-up migration
-      (adds `tags TEXT[]` to `transactions`) to prove the full flow.
-- [x] New `migrator` compose service — builds from `migrations/`,
-      runs `alembic upgrade head`, exits. Every service that owns
-      tables depends on it via `service_completed_successfully`.
-- [x] Neutralize `create_all()` in each server's `database.py` and in
-      `ai-gateway/memory.py` — kept the function as a no-op so the
-      lifespan code didn't need touching.
-- [x] Strip `+asyncpg` from `DATABASE_URL` inside `env.py` (Alembic is
-      sync-only; services keep async at runtime).
-- [x] Boot bootstrap: `alembic stamp 0001_baseline` against the existing
-      DB, then `alembic upgrade head` ran `0002` cleanly.
-- [x] Prove symmetry: `downgrade -1` → `tags` gone, `upgrade head` →
-      `tags` back, 15 existing rows preserved through all three steps.
-- [x] Added two new LESSONS.md entries (asyncpg driver + stamp-before-
-      upgrade) and a full "🧬 Alembic migrations" section to
-      `Imp commands.md`.
-- [x] Full-stack verify: `docker compose up -d --build` → all 8 services
-      up (migrator exits 0 before servers boot), 30 tools cached,
-      `/summary/abhishek` returns correct data, UI still works.
+- [x] Migration `0003_add_jobs_tables.py` — adds `scheduled_jobs`
+      (job catalog) + `job_runs` (execution history with JSONB output).
+      Mirrored into `migrations/models.py`. First real-world Alembic
+      migration on top of the baseline — ran against the live DB
+      cleanly, zero data impact.
+- [x] New `jobs-worker/` service (own folder, Dockerfile,
+      requirements, db.py, worker.py + a `jobs/` package).
+      - APScheduler `AsyncIOScheduler` so async jobs don't fight the loop.
+      - Idempotent seed-on-boot: creates the two built-in rows if missing,
+        reruns are safe.
+      - Internal `aiohttp` server on :8100 for a manual trigger API.
+      - NOT port-mapped to host; only reachable on the Docker network.
+- [x] Two built-in jobs, both LLM-first with deterministic fallback:
+      - `monthly_summary` (cron `0 9 1 * *`) — fetches last month's
+        `/summary/{user_id}`, asks Groq for a warm recap, writes it
+        as an assistant message into `conversations`. If Groq fails,
+        formats the same data with a hardcoded template. Status
+        column distinguishes `success` (LLM) vs `fallback` (template).
+      - `sip_reminder` (cron `0 9 5 * *`) — checks for an `investment`
+        txn in the last 7 days; if none, nudges with an LLM or
+        deterministic message. If found, logs `skipped` and does
+        nothing.
+- [x] Gateway additions in `ai-gateway/main.py` + new `db_jobs.py`:
+      - `GET /jobs/{user_id}`        — list configured jobs
+      - `GET /jobs/{user_id}/runs`   — last N executions (newest first)
+      - `POST /admin/jobs/{job_name}/run` — forwards to the worker's
+        internal trigger, returns immediately
+- [x] Insights page gets a "📬 Recent activity" section at the top,
+      showing the last 3 job runs with a status pill (success/fallback/
+      failed/running), job label, output preview, and timestamp.
+      Hidden gracefully if no runs yet. Uses only existing design tokens.
+- [x] Compose wiring: `jobs-worker` depends on `migrator:
+      service_completed_successfully`, same pattern as the servers.
+- [x] `Imp commands.md` gets a new "⏰ Scheduled jobs" section with
+      everyday commands (list, trigger, inspect, disable).
+- [x] Verified end-to-end:
+      - Manual trigger `monthly_summary` → status=`success`, source=
+        `llm`, Groq generated a real November recap, chat message
+        appeared in `conversations`.
+      - Manual trigger `sip_reminder` → status=`fallback` (Groq hit
+        TPM on back-to-back calls — the fallback path saved it, exactly
+        what the design is for), deterministic nudge appeared in chat.
+      - `GET /jobs/abhishek/runs?limit=3` returns both rows with
+        correct status + output JSON.
 
-### Session 7 — Next (pick one)
+### Session 8 — Next (pick one)
 
 - [ ] **Mobile polish** — Today sidebar as a bottom-sheet instead of
       disappearing at `<720px`. Half-session, low risk.
 - [ ] **Insights v2** — month-over-month trend line via the
       `insights-server` `get_spending_trends` tool + per-category
       budget-vs-actual gauges. ~1 session.
-- [ ] **Scheduled jobs** — monthly summary notification, SIP reminder.
-      Needs APScheduler + a new `jobs` table — which Alembic now makes
-      trivial to add. ~1 session.
 - [ ] **Multi-user auth** — the biggest unlock. `USER_ID` is still
       hardcoded in `app.js`; adding real auth means a `users` table,
       login/logout UI, session cookies, and per-request user resolution.
       ~2 sessions.
+- [ ] **Jobs v2 UX** — admin UI to create/edit/disable jobs, a way to
+      "pin" an important job output as a sticky message, retry UI
+      for failed runs. ~1 session.
 
 ### Backlog (further out)
 
@@ -329,8 +347,8 @@ Do this in order:
 
 ---
 
-*Last updated: Session 6 — Alembic migrations in. Schema is now versioned
-via `migrations/` + a `migrator` compose service. `create_all()` is dead;
-servers wait for `alembic upgrade head` before booting. 15 existing rows
-preserved through a full down/up cycle. Next: pick mobile polish, Insights
-v2, scheduled jobs, or multi-user auth.*
+*Last updated: Session 7 — Scheduled jobs in. APScheduler worker runs
+two built-in jobs (monthly recap, SIP reminder) with LLM-first +
+deterministic-fallback output. Admin trigger endpoint proven, fallback
+path proven, Insights page shows a live activity feed. Branch
+`feat/scheduled-jobs` stacked on `chore/alembic-migrations`.*

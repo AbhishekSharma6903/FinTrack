@@ -230,6 +230,17 @@
         <input type="month" id="in-month" class="tx-input insights-month" />
       </div>
 
+      <!-- ── Recent activity (scheduled jobs that ran recently) ──────────── -->
+      <!-- Populated from GET /jobs/{user_id}/runs. Hidden if no runs yet.
+           Status pill: success=green, fallback=amber, failed=red, running=blue. -->
+      <section class="insights-activity" id="in-activity" hidden>
+        <header class="insights-activity-header">
+          <h3>📬 Recent activity</h3>
+          <span class="insights-card-sub">background jobs — monthly recap, SIP reminder, etc.</span>
+        </header>
+        <ul class="insights-activity-list" id="in-activity-list"></ul>
+      </section>
+
       <!-- ── KPI tiles: Income / Expense / Saved / Savings rate ─────────── -->
       <div class="insights-kpis">
         <div class="kpi kpi-income">
