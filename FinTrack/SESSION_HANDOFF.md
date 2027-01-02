@@ -1,354 +1,327 @@
 # FinTrack — Session Handoff
 
-> **Purpose of this file:** if you (or another AI/dev) lose context and open
-> a fresh session, read this top-to-bottom and you'll know **exactly** what
-> FinTrack is, where we are in the roadmap, and what the next task is.
+> **Purpose.** If you (or another AI/dev) lose context, this file is the
+> full pick-up point. One file, top-to-bottom, and you'll know exactly
+> what FinTrack is, why it exists, where it's going, and what's next.
+
+> **Maintenance rule.** Every session finishes by updating **only**:
+>   - §4 (Current state — what branch, what shipped, what's pending)
+>   - §7 (Next-up TODO — the current session's checklist)
+>   - §8 (Gotchas — if you learned one)
 >
-> Keep it short. Update the "Current state" + "Next up" sections every time
-> you finish a chunk of work. Treat it like a changelog you actually use.
+> §1, §2, §3, §5, §6, §9 are stable across sessions. Change them only
+> when the product direction actually shifts.
 
 ---
 
-## 1. One-paragraph project summary
+## 1. Project in one paragraph
 
-**FinTrack** is an AI-first personal-finance assistant. The user chats in
-plain English; an `ai-gateway` (FastAPI) runs an agentic tool-calling loop
-against an OpenAI-compatible LLM (Groq by default, swappable to Ollama /
-Gemini via `.env`). The gateway talks to **5 MCP microservices** —
-`expense` (:8001), `budget` (:8002), `invest` (:8003), `insights` (:8004),
-`goals` (:8005) — exposing **30 tools** in total. Everything runs on
-Docker Compose with Postgres 16 + Redis 7. There's a web UI served from
-the gateway at `/` (vanilla JS, no build step).
+**FinTrack** is an AI-first personal finance assistant for a 20-something
+Indian who just started earning. You chat in plain English; an
+`ai-gateway` (FastAPI) runs an agentic tool-calling loop against an
+OpenAI-compatible LLM (Groq by default, swappable). The gateway talks
+to 6+ MCP microservices — each owning a domain (expenses, budgets,
+investments, insights, goals, market data) — exposing 30+ tools. Postgres
+stores everything, Redis caches the hot paths, Alembic manages schema,
+APScheduler runs scheduled jobs, and a vanilla-JS PWA serves as the UI.
+No framework, no build step.
 
-See `Readme.md` for the full pitch and `PROJECT_DEEP_DIVE.md` for the
-441-line engineering walkthrough.
+See `Readme.md` for the product pitch and `PROJECT_DEEP_DIVE.md` for the
+engineering walkthrough.
 
 ---
 
-## 2. Repo map (only the parts that matter day-to-day)
+## 2. Repo map (only what you'll touch daily)
 
 ```
 FinTrack/
-├── docker-compose.yml          8 containers: gateway + 5 MCP + postgres + redis
-├── .env / .env.example         AI_BASE_URL, AI_API_KEY, AI_MODEL live here
+├── docker-compose.yml        9+ containers: gateway + 5 MCP + postgres
+│                              + redis + migrator + jobs-worker
+├── .env / .env.example        AI_BASE_URL, AI_API_KEY, AI_MODEL
 │
-├── ai-gateway/                 FastAPI on :8000
-│   ├── main.py                 /chat (agentic loop), /conversations/*,
-│   │                           /transactions/*, /summary/*, /admin/reset-month,
-│   │                           /health, serves /static + "/"
-│   ├── mcp_client.py           Discovers + calls MCP servers
-│   ├── memory.py               Postgres-backed chat history (conversations table)
-│   ├── db_transactions.py      Direct DB access for UI endpoints (list/patch/delete/reset)
-│   └── static/
-│       ├── index.html          Header + 3 pages (Chat, Transactions, Profile)
-│       ├── app.css             All styles. Design tokens at top (lines 15-94)
-│       └── app.js              Modules: api, toast, loading, router, chat,
-│                               summary (month badge), today (sidebar),
-│                               transactions (table + edit), modal, shortcuts, boot
+├── ai-gateway/                FastAPI on :8000 — the brain
+│   ├── main.py                /chat agentic loop, REST endpoints, admin
+│   ├── mcp_client.py          Discovers + calls MCP servers
+│   ├── memory.py              Conversations table (chat history)
+│   ├── db_transactions.py     Direct SQL for UI endpoints
+│   ├── db_jobs.py             Jobs read API + trigger forwarder
+│   └── static/                Vanilla JS PWA (no build step)
 │
-├── mcp-servers/
-│   ├── expense-server/         :8001 — 5 tools (log_expense, log_income, ...)
-│   ├── budget-server/          :8002 — 7 tools (set_budget, check_budget_on_expense, ...)
-│   ├── invest-server/          :8003 — 6 tools (add_holding, get_live_price, ...)
-│   ├── insights-server/        :8004 — 5 tools (read-only aggregator)
-│   └── goals-server/           :8005 — 7 tools (create_goal, get_habit_status, ...)
+├── mcp-servers/               Each owns its tables; own Base class
+│   ├── expense-server/        :8001 — 5 tools
+│   ├── budget-server/         :8002 — 7 tools
+│   ├── invest-server/         :8003 — 6 tools
+│   ├── insights-server/       :8004 — 5 tools (read-only aggregator)
+│   └── goals-server/          :8005 — 7 tools
 │
-├── LESSONS.md                  Real bugs we hit + root causes — interview-friendly
-├── Imp commands.md             Docker/psql/curl/git cheat sheet
-├── DEMO_RUN_SHEET.md           Verified demo script (Bruno numbers + curl)
-└── SESSION_HANDOFF.md          ← this file
+├── migrations/                Alembic — schema lives here
+│   ├── alembic.ini
+│   ├── env.py                 DATABASE_URL + asyncpg→psycopg2 swap
+│   ├── models.py              ALL tables under one Base
+│   ├── Dockerfile             Runs `alembic upgrade head` on compose up
+│   └── versions/              0001_baseline, 0002, 0003, ...
+│
+├── jobs-worker/               APScheduler long-running service
+│   ├── worker.py              AsyncIOScheduler + aiohttp trigger API
+│   ├── db.py                  Thin model set (just what it writes)
+│   └── jobs/                  monthly_summary.py, sip_reminder.py
+│
+├── LEARN.md                   Concept index, session-by-session
+├── LESSONS.md                 Real bugs + post-mortems (interview gold)
+├── Imp commands.md            Docker/psql/curl/git cheat sheet
+└── SESSION_HANDOFF.md         ← you're here
 ```
 
 ---
 
-## 3. How to run it (every time)
+## 3. How to run it
 
 ```bash
 cd "/Users/i749349/Desktop/MCP PROJECT/FinTrack"
 
-# First time / after image changes
-docker compose up --build -d
-
-# After a code change in gateway JS/HTML/CSS → static files are
-# volume-mounted, no rebuild needed. Hard-refresh the browser (Cmd+Shift+R).
-
-# After a code change in Python → restart the one service
-docker compose restart ai-gateway
-
-# Watch logs
-docker compose logs -f ai-gateway
-
-# Sanity: gateway up + tools discovered
-curl -s http://localhost:8000/health | python3 -m json.tool
-# Expect: tools_count: 30, memory: enabled
-
-# Open the UI
-open http://localhost:8000/
+docker compose up -d                       # normal start
+docker compose up --build -d               # after dep change
+docker compose restart ai-gateway          # after Python change
+docker compose logs -f ai-gateway          # watch logs
+curl -s http://localhost:8000/health | python3 -m json.tool  # sanity
+open http://localhost:8000/                # open UI
 ```
 
-More recipes (psql, clean-slate SQL, git flow) are in `Imp commands.md`.
+Volume safety: `fintrack_postgres_data` is the named volume that holds
+everything. `docker compose down -v` (note the `-v`) **wipes it**. Never
+run that unless you mean it.
+
+More recipes: `Imp commands.md`.
 
 ---
 
-## 4. Current state (as of this handoff)
+## 4. Current state
 
-- **Branch:** `feat/scheduled-jobs` (this session, stacked on
-  `chore/alembic-migrations`)
-- **Previous work:** Session 5 (PR #9) is on `main`. Session 6
-  (`chore/alembic-migrations`) is pushed, pending merge.
-- **Session 7 — Scheduled jobs:**
-
-  | Phase | Scope                                                              | Status |
-  |-------|--------------------------------------------------------------------|--------|
-  | Session 5 | Full UI redesign (merged via PR #9)                            | ✅ on main |
-  | Session 6 | Alembic migrations                                              | ✅ pushed, awaiting merge |
-  | **S7** | **Scheduled jobs (APScheduler worker + 2 built-in jobs + UI)**    | 🚧 **this session** |
-  | S8    | Pick next: mobile polish OR Insights v2 OR multi-user auth         | ⏳ next |
-
-### What exists but is NOT wired to a UI yet (so you can plan phases)
-
-Backend endpoints that are ready and waiting:
-
-| Endpoint                                    | Who uses it today        | Who should |
-|---------------------------------------------|--------------------------|------------|
-| `GET  /transactions/{user_id}`              | Today-sidebar + Phase 4  | — |
-| `GET  /summary/{user_id}`                   | Month-badge              | charts (phase 6) |
-| `PATCH /transactions/{id}?user_id=`         | Phase 4 edit modal       | — |
-| `DELETE /transactions/{id}?user_id=`        | Phase 4 delete button    | — |
-| `POST /admin/reset-month` (needs `confirm:"RESET"`) | Phase 5 Profile  | — |
-| `GET  /conversations/{user_id}` + `DELETE`  | Chat page + Phase 5 Profile | — |
-| `GET /health`                               | header status + Phase 5 Profile | — |
-
+- **On `main`**: Sessions 1–5 (MCP platform, agentic tool loop, memory,
+  web UI redesign with markdown chat + transactions + insights charts).
+- **Pushed, pending merge**:
+  - `chore/alembic-migrations` (Session 6) — versioned schema via Alembic
+    `migrator` compose service; `create_all()` neutered everywhere.
+  - `feat/scheduled-jobs` (Session 7) — APScheduler worker, two built-in
+    jobs (`monthly_summary`, `sip_reminder`) with LLM-first + deterministic
+    fallback, admin trigger API, Insights activity feed.
+- **Active branch**: `feat/scheduled-jobs` (next feature branch stacks
+  here, then rebases as PRs merge).
+- **Database revision**: `0003_add_jobs_tables` (after S7).
+- **Services running**: 9 containers — gateway, 5 MCP servers, postgres,
+  redis, migrator (run-to-completion), jobs-worker.
 
 ---
 
-## 5. Next up — exact TODO list
+## 5. Product vision
 
-### Phase 4 — Transactions page ✅ done
+### What this is (and isn't)
 
-- [x] Replace the `<section data-route="transactions">` placeholder in
-      `index.html` with: filter bar (month picker + category + search +
-      refresh) + stats strip + table + edit modal.
-- [x] Add a `transactions` module in `app.js`:
-      - lazy-loads on route enter (`route:changed` event)
-      - `GET /transactions/{USER_ID}?month=...&category=...` + client-side
-        search filter over `description/merchant`
-      - row click → open edit modal pre-filled with current values
-      - Save → `PATCH /transactions/{id}?user_id=...` with changed fields only
-      - Delete → confirm → `DELETE /transactions/{id}?user_id=...` + toast
-      - After any mutation: `summary.refresh()` + `today.refresh()` + reload table
-- [x] Add CSS for filter-bar + stats strip + table + edit-modal (reuse
-      design tokens, no raw colours/px below the token block).
-- [x] Verify end-to-end: filter by month, edit a txn, delete a txn, confirm
-      the header badge pulses + sidebar updates.
+**Is.** A single-user, locally-hosted, full-featured personal finance
+assistant for the project owner's daily use starting Jan 1. Every
+architectural choice is multi-tenant-ready so a Phase 2 "open to beta
+users" pivot is 1-2 sessions of work, not a rewrite.
 
-### Phase 5 — Profile page (this session)
+**Isn't, yet.** Multi-user. Hosted. Monetized. Legal-reviewed. Those
+are Phase 2 concerns, explicitly deferred.
 
-- [x] Replace the Profile placeholder with three stacked cards:
-      - **This install** — `user_id`, model, provider, tools, memory,
-        status (populated from `/health` on first visit)
-      - **Keyboard shortcuts** — static reminder table
-      - **Danger zone** — `.profile-danger` card with red border
-- [x] Add a `profile` module in `app.js`:
-      - lazy-loads on route enter (`route:changed` event)
-      - **Clear chat** → `confirm()` → `DELETE /conversations/{user_id}`;
-        also empties the chat page's DOM
-      - **Reset month** → opens a modal that forces the user to type
-        `RESET` (submit disabled until exact match) → `POST /admin/reset-month`
-        with `{user_id, month, confirm:"RESET"}`
-      - On success: toast with counts + `summary.refresh()` +
-        `today.refresh()` + `transactions.reload()` + clears chat DOM
-- [x] Add CSS for profile cards, danger-zone layout, typed-RESET modal.
-- [x] Verify: backend returns 400 for wrong `confirm`, 400 for bad month,
-      200 with counts on correct payload. Static assets serve. JS passes
-      `node --check`.
+### The phase boundary
 
-### Phase 6 — Markdown chat + Insights page (this session)
+| Phase | Scope                                    | Timeline            |
+|-------|------------------------------------------|---------------------|
+| **1** | Build full feature set for personal use  | Sessions 1–14 (now) |
+| **2** | Multi-user auth, hosting, go-public prep | Revisit post-S14    |
 
-- [x] Chat bubbles now render Markdown (bold, italic, code, lists,
-      headers, links) — tiny safe parser in `chat.renderMarkdown()`.
-      User messages stay plain-escaped; only AI bubbles are rendered.
-- [x] Rename route `#/profile` → `#/insights` (old hash still works via
-      an alias). Shortcut `g i` now jumps to Insights; `g p` is kept as
-      a soft alias so nothing breaks.
-- [x] New Insights page replaces the Profile page:
-      - Page header: month picker (defaults to current month)
-      - 4 KPI tiles: Income · Expense · Saved (red-when-negative) ·
-        Savings rate (with progress bar)
-      - **Donut chart** (SVG) — spend by category + legend with %
-      - **Daily spend bar chart** (SVG) — one bar per day of the month,
-        peak + total shown in the sub-caption
-      - **Top merchants** — horizontal bar list, top 8 by spend
-      - Danger zone (reset-month + clear chat) moved into a closed
-        `<details>` at the bottom so the charts own the page
-- [x] Removed the "This install" and "Keyboard shortcuts" cards from
-      the old Profile page. The shortcuts modal is still accessible via
-      `?` from anywhere.
-- [x] Charts are **hand-drawn SVG** — zero external libs, keeps the
-      "no build step, no framework" rule.
-- [x] Mobile breakpoints: KPIs → 2-up @ 920px → 1-up @ 480px; chart
-      row stacks vertically.
+### Principles we hold to during Phase 1
 
-### Phase 7 — Ship it ✅ merged as PR #9
+- **Build as if multi-tenant.** Every query `WHERE user_id = $1`. Every
+  table has a `user_id` column. `USER_ID` constant reads from env/config,
+  not a magic string.
+- **Deep > broad.** Fewer features, each implemented production-grade.
+  Alembic with real down-migrations. Jobs with real fallback. RAG with
+  chunking + reranking. Better to learn one thing deeply than ship five
+  shallow ones.
+- **No framework, no build step.** Vanilla JS for UI; design tokens
+  for every color/px. This is an interview talking point, not an
+  oversight.
+- **Zero-cost during Phase 1.** Docker on your laptop. Groq free tier.
+  Yahoo Finance RSS. No VPS, no subscriptions.
+- **Learning-mode on.** Each session: 2-3 sentences of "why" before
+  code, explicit "your turn" exercises, a new `LEARN.md` chapter at
+  the end capturing the 3 most interview-worthy concepts.
 
-(Everything from Phase 7 is now on `main`. Kept the checkboxes above
-as a record of what shipped.)
+### Interview narrative this is building toward
 
-### Session 7 — Scheduled jobs (this session)
+> *"I built FinTrack, a multi-service AI-first personal finance app.
+> 6 MCP servers, agentic tool loop, Postgres with Alembic migrations,
+> APScheduler for proactive jobs, streaming LLM responses, hybrid RAG
+> over conversation history + market news, and a vanilla-JS PWA I use
+> daily from my phone. All production patterns — zero frameworks."*
 
-- [x] Migration `0003_add_jobs_tables.py` — adds `scheduled_jobs`
-      (job catalog) + `job_runs` (execution history with JSONB output).
-      Mirrored into `migrations/models.py`. First real-world Alembic
-      migration on top of the baseline — ran against the live DB
-      cleanly, zero data impact.
-- [x] New `jobs-worker/` service (own folder, Dockerfile,
-      requirements, db.py, worker.py + a `jobs/` package).
-      - APScheduler `AsyncIOScheduler` so async jobs don't fight the loop.
-      - Idempotent seed-on-boot: creates the two built-in rows if missing,
-        reruns are safe.
-      - Internal `aiohttp` server on :8100 for a manual trigger API.
-      - NOT port-mapped to host; only reachable on the Docker network.
-- [x] Two built-in jobs, both LLM-first with deterministic fallback:
-      - `monthly_summary` (cron `0 9 1 * *`) — fetches last month's
-        `/summary/{user_id}`, asks Groq for a warm recap, writes it
-        as an assistant message into `conversations`. If Groq fails,
-        formats the same data with a hardcoded template. Status
-        column distinguishes `success` (LLM) vs `fallback` (template).
-      - `sip_reminder` (cron `0 9 5 * *`) — checks for an `investment`
-        txn in the last 7 days; if none, nudges with an LLM or
-        deterministic message. If found, logs `skipped` and does
-        nothing.
-- [x] Gateway additions in `ai-gateway/main.py` + new `db_jobs.py`:
-      - `GET /jobs/{user_id}`        — list configured jobs
-      - `GET /jobs/{user_id}/runs`   — last N executions (newest first)
-      - `POST /admin/jobs/{job_name}/run` — forwards to the worker's
-        internal trigger, returns immediately
-- [x] Insights page gets a "📬 Recent activity" section at the top,
-      showing the last 3 job runs with a status pill (success/fallback/
-      failed/running), job label, output preview, and timestamp.
-      Hidden gracefully if no runs yet. Uses only existing design tokens.
-- [x] Compose wiring: `jobs-worker` depends on `migrator:
-      service_completed_successfully`, same pattern as the servers.
-- [x] `Imp commands.md` gets a new "⏰ Scheduled jobs" section with
-      everyday commands (list, trigger, inspect, disable).
-- [x] Verified end-to-end:
-      - Manual trigger `monthly_summary` → status=`success`, source=
-        `llm`, Groq generated a real November recap, chat message
-        appeared in `conversations`.
-      - Manual trigger `sip_reminder` → status=`fallback` (Groq hit
-        TPM on back-to-back calls — the fallback path saved it, exactly
-        what the design is for), deterministic nudge appeared in chat.
-      - `GET /jobs/abhishek/runs?limit=3` returns both rows with
-        correct status + output JSON.
-
-### Session 8 — Next (pick one)
-
-- [ ] **Mobile polish** — Today sidebar as a bottom-sheet instead of
-      disappearing at `<720px`. Half-session, low risk.
-- [ ] **Insights v2** — month-over-month trend line via the
-      `insights-server` `get_spending_trends` tool + per-category
-      budget-vs-actual gauges. ~1 session.
-- [ ] **Multi-user auth** — the biggest unlock. `USER_ID` is still
-      hardcoded in `app.js`; adding real auth means a `users` table,
-      login/logout UI, session cookies, and per-request user resolution.
-      ~2 sessions.
-- [ ] **Jobs v2 UX** — admin UI to create/edit/disable jobs, a way to
-      "pin" an important job output as a sticky message, retry UI
-      for failed runs. ~1 session.
-
-### Backlog (further out)
-
-- [ ] Insights v2: month-over-month trend line (uses `insights-server`
-      `get_spending_trends` tool), budget-vs-actual gauges.
-- [ ] Mobile layout for the Today sidebar — it currently just hides
-      under 720px. Should become a bottom-sheet.
-- [ ] RAG over `conversations` once history gets long enough.
-- [ ] Alembic migrations (schema is still `create_all()` on startup).
-- [ ] Multi-user auth — `USER_ID = "abhishek"` is hardcoded in `app.js`.
-
-
+Concrete skills this proves: FastAPI + async SQLAlchemy, Postgres +
+pgvector, Docker Compose, agentic LLM orchestration, SSE/streaming,
+RAG (chunking + HNSW + hybrid search + reranking), scheduled jobs with
+LLM fallback, PWA + service workers, guardrails (input/loop/output).
 
 ---
 
-## 6. Non-obvious things to remember
+## 6. Roadmap — Phase 1 (complete the personal app)
 
-Short list of gotchas we've already paid the price for. Also captured in
-`LESSONS.md` with full post-mortems — read that before touching DB /
-LLM / tool-schema code.
+Each session is roughly 1–1.5 hours of focused work. Learning-mode on
+throughout. The column "Teaches" lists the 1-2 interview concepts we
+deliberately go deep on per session.
 
-- **Enums are stored lowercase** in the DB (`values_callable` set in each
-  `models.py`). Any new tool that filters on `category` must compare
-  lowercase, or match fails silently.
-- **`transaction_date` on `log_expense`/`log_income`** is ISO
-  `YYYY-MM-DD`, optional, parsed by `_parse_tx_date()` server-side.
-  Never add a tool that implicitly uses `datetime.utcnow()` without
-  letting the LLM override.
-- **Groq free tier has ~8000 TPM.** Memory window is capped at 10
-  messages in `memory.load_history()`. If you add more context,
-  measure first.
-- **Port 5432 is taken on host by Homebrew Postgres.** Docker maps
-  **host 5433 → container 5432**. Use `localhost:5433` from the Mac,
-  `postgres:5432` from inside containers.
-- **Use `openai/gpt-oss-120b`, NOT `-20b`.** The 20b model emits
-  malformed JSON for tools with no required params. See LESSONS.md #4.
-- **`user_id` is injected server-side**, not accepted from the LLM.
-  Don't declare it in any tool schema. (See the system prompt in
-  `main.py`.)
-- **Static files are volume-mounted** — HTML/CSS/JS edits are live on
-  refresh, Python needs `docker compose restart ai-gateway`.
-- **No build step.** Vanilla JS, no framework, no TS. Keep it that way
-  unless there's a strong reason.
+| #   | Name                              | Status | Teaches                                                                  |
+|-----|-----------------------------------|--------|--------------------------------------------------------------------------|
+| S1–S5 | MCP platform + agentic loop + memory + UI redesign | ✅ on `main` | FastAPI async, MCP, agentic tool loops |
+| S6  | Alembic migrations                | ✅ pushed | Schema versioning, retrofit onto live DB, sync/async driver split       |
+| S7  | Scheduled jobs                    | ✅ pushed | APScheduler, LLM-first + deterministic fallback, compose service gating |
+| **S8**  | **Mobile UI + PWA + voice input** | 🚧 **now** | Mobile-first CSS, service workers, Web Speech API                   |
+| S9  | Streaming LLM responses           | ⏳     | SSE, chunked rendering, agentic loop as a state machine                  |
+| S10 | Market server (news + fundamentals + analyze) | ⏳ | Microservices, external APIs, Redis caching                    |
+| S11 | Insights v2 (trends + gauges)     | ⏳     | Cross-service aggregation, SVG charts                                    |
+| S12 | RAG foundations — chat memory     | ⏳     | pgvector, HNSW vs IVFFlat, embedding model choice, hybrid search         |
+| S13 | RAG extended — document upload    | ⏳     | OCR fallback (pdfplumber + tesseract), page-aware chunking               |
+| S14 | **Guardrails** (input + loop + output) | ⏳ | Prompt injection defense, PII redaction, token/tool budgets, output validation |
+| S15 | Observability pass                | ⏳     | Metrics endpoint, admin health page, job history view                    |
+| **Phase boundary** | — | — | End of Phase 1. Revisit: do we want Phase 2? |
 
----
+### Dependencies (what must happen before what)
 
-## 7. Git / PR discipline
+- S8 → unblocks daily use from phone
+- S9 → unblocks proper UX for long-running agent replies
+- S10 → S14 needs market-server to exist as an attack surface
+- S12 → S13 reuses S12's pipeline
+- S12 → S14 validates output against cited chunks (needs RAG first)
+- S14 → done **after** S13 because that's when the input surface is largest
 
-Branch prefix convention:
-- `feat/` new user-visible feature
-- `fix/` bug fix
-- `refactor/` code change, no behaviour change
-- `chore/` tooling / config / cleanup
-- `docs/` docs only
+### Dropped from earlier plans (see §9 for reasoning)
 
-Commit style used on this project (interview-friendly):
+Multi-user auth scaffolding, VPS deployment, billing/Stripe, smart-invest
+rebalancer, document-categorization ML, transaction-tagging UI.
 
-```
-short subject line, lowercase, imperative
+### Phase 2 teaser (not planning yet, just naming)
 
-Short "why" paragraph.
-
-- bullet of concrete change 1
-- bullet of concrete change 2
-
-Verified:
-  - <one sentence per thing you actually tested>
-```
-
-See `git log --oneline main..HEAD` on this branch for live examples.
+- Real multi-user auth + onboarding
+- Oracle Cloud Free Tier + k3s deployment
+- Payment plans + public landing
 
 ---
 
-## 8. If you're an AI reading this with zero prior context
+## 7. Current session — S8: Mobile UI + PWA + voice input
 
-Do this in order:
+**Branch:** `feat/mobile-pwa` (stacked on `feat/scheduled-jobs`)
+**Goal:** the web UI is comfortable on your phone — you can open an
+app icon on your home screen, log expenses by voice, and the layout
+works with the keyboard up.
 
-1. Read this file (§1 → §7).
-2. `git log --oneline -15` to see recent arc.
-3. `git status` + `git diff --stat main..HEAD` to see what's uncommitted
-   or diverged from main.
-4. Open the file mentioned in **"Next up"** §5 and continue from the
-   first unchecked box.
-5. Before editing anything LLM-adjacent (system prompt, tool schemas,
-   DB enums), read `LESSONS.md` — every entry there is a bug we have
-   already debugged. Don't re-pay that cost.
-6. When you finish a chunk: update §4 (status table) and §5 (tick the
-   checkbox, add the next phase's TODOs) in this file, then commit
-   everything together.
+**Learning-mode**: on. I explain before coding. Sections marked **🎓
+Your turn** are small hands-on exercises you do and paste results.
+
+### Scope
+
+- [ ] Fix mobile layout properly
+  - Chat input sticky above the phone keyboard (uses `dvh`)
+  - Today sidebar → bottom-sheet on mobile, slide-up on a floating button
+  - Transactions page: card-list layout below 720px (not a squeezed table)
+  - Insights page: KPI tiles → 2-up → 1-up at breakpoints (mostly done,
+    tighten)
+  - Safe-area insets for notched phones
+- [ ] PWA setup
+  - `manifest.json` (icon, theme, start URL, display: standalone)
+  - `service-worker.js` (cache-first for static assets)
+  - Gateway serves these at the right paths + correct headers
+  - **🎓 Your turn**: install the PWA on your phone, confirm the app icon
+- [ ] Voice input
+  - Mic button next to Send in chat input
+  - Uses browser `SpeechRecognition` / `webkitSpeechRecognition`
+  - Visual pulse while recording; releases → text appears in input
+  - Works on Android Chrome + iOS Safari (docs differences in `LEARN.md`)
+- [ ] Verify: load the UI on your phone over your local Wi-Fi, log an
+      expense by voice, confirm it persists after `docker compose
+      restart ai-gateway`
+
+### Out of scope
+
+- Any backend change — pure UI/static
+- Any new Alembic migration
+- Offline-first functionality (service worker only caches static assets;
+  API calls still require network — offline-first is a Phase 2 concern)
+
+### Done when
+
+1. `manifest.json` + `service-worker.js` served by the gateway
+2. Lighthouse PWA audit passes the install criteria
+3. You've installed it on your phone as "FinTrack" with an icon
+4. You logged "I spent 100 on tea" using the mic button and it worked
+5. LEARN.md gets a new chapter "S8 — PWAs, mobile-first, Web Speech"
 
 ---
 
-*Last updated: Session 7 — Scheduled jobs in. APScheduler worker runs
-two built-in jobs (monthly recap, SIP reminder) with LLM-first +
-deterministic-fallback output. Admin trigger endpoint proven, fallback
-path proven, Insights page shows a live activity feed. Branch
-`feat/scheduled-jobs` stacked on `chore/alembic-migrations`.*
+## 8. Non-obvious gotchas (read before touching)
+
+Deep list of things we've paid for already. Expanded entries live in
+`LESSONS.md`.
+
+**LLM / agent layer**
+- `user_id` is injected server-side, never declared in tool schemas.
+- Use `openai/gpt-oss-120b`, NOT `-20b`. The 20b emits malformed JSON
+  for zero-param tools.
+- Groq free tier: ~8000 TPM. Memory window capped at 10 msgs in
+  `memory.load_history()`.
+- LLM-first + deterministic fallback is our pattern for any LLM call
+  that happens outside a user request (scheduled jobs, monthly recap).
+  Status column separates `success` (LLM) from `fallback` (template).
+
+**Data layer**
+- Enums stored lowercase (`values_callable` in every server's
+  `models.py`). Queries must match lowercase or silently return zero.
+- `transaction_date` is ISO `YYYY-MM-DD`, optional, parsed by
+  `_parse_tx_date()`. Never rely on `datetime.utcnow()` implicitly.
+- Postgres is on host port **5433**, not 5432 (Homebrew Postgres owns
+  5432). Inside containers, still `postgres:5432`.
+
+**Schema / migrations**
+- Alembic uses `psycopg2` (sync); services use `asyncpg` (async). The
+  `+asyncpg` suffix is stripped in `migrations/env.py`.
+- Adopting Alembic on a live DB: `alembic stamp 0001_baseline` **before**
+  `alembic upgrade head`, or it crashes on "relation already exists."
+- Each MCP server has its own `Base` class — intentionally. The
+  consolidated `models.py` in `/migrations/` is the single source of
+  truth for Alembic.
+
+**Ops**
+- Static files (HTML/CSS/JS) are volume-mounted — hard-refresh the
+  browser, no rebuild.
+- Python changes → `docker compose restart <service>`.
+- `docker compose down -v` **wipes the named volume** (your data). The
+  `-v` flag is the danger.
+
+---
+
+## 9. Explicitly dropped / deferred
+
+Ideas we considered and intentionally cut. If a future session wants
+to resurrect any of these, re-evaluate honestly — they were cut for
+reasons.
+
+| Idea                              | Why cut                                                                 |
+|-----------------------------------|-------------------------------------------------------------------------|
+| Multi-user auth scaffolding       | 1-session job when a real external user exists. Premature otherwise.    |
+| VPS/k3s deployment in Phase 1     | Phase 2 concern. Local Docker is the right dev environment.             |
+| Smart-invest / rebalance tools    | Legally sensitive + needs 6 mo of real data. Revisit after Jan–Mar use. |
+| Tax-loss harvesting hints         | Same as above — legal + data-needy.                                     |
+| Billing / Stripe                  | Zero users. Zero demand. Zero reason.                                   |
+| RAG over documents (standalone)   | Covered as part of S13 instead of its own dedicated session.            |
+| Scheduled-jobs admin UI           | Jobs work; editing them is rare and CLI-reachable via psql.             |
+| Transaction-tag editing UI        | Column exists (from 0002). Feature can land anytime without new UI.     |
+| Weekly digest job                 | Monthly is enough. Weekly is noise.                                     |
+| Coach-mode proactive prompts      | Over-engineered. One good scheduled job beats five mediocre ones.       |
+| Mobile native app                 | PWA gives 95% of the value for 5% of the cost.                          |
+| Full observability stack          | Prometheus/Grafana/Loki is overkill for 1 user. Minimal admin page enough. |
+
+---
+
+*Last updated: Session 8 kickoff — restructured handoff doc, roadmap
+now includes guardrails (S14) and RAG expansion (S13). Next up: mobile-
+first UI + PWA + voice input.*
